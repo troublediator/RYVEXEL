@@ -11,7 +11,7 @@ Working name for a local-first Windows desktop application. The product specific
 
 ## What this build does not do
 
-A selected directory can be walked and stored. File Intelligence can group walked files against stored application records using the ten architecture signals. A name match alone does not merge files. Security Scanner hashes walked files, parses PE data, and stores findings from the local pipeline. The shipped indicator database and YARA rules are empty. Heuristic findings are worded as suspicious indicators, not as confirmed viruses. Drive enumeration, live Windows application inventory, monitoring, cleanup, quarantine, a real malware hash database, approved YARA rules, Telegram advertising, donations, updates, and code signing are not implemented. The UI does not invent those results.
+A selected directory can be walked and stored. File Intelligence can group walked files against stored application records using the ten architecture signals. A name match alone does not merge files. Security Scanner hashes walked files, parses PE data, and stores findings from the local pipeline. The shipped indicator database and YARA rules are empty. Heuristic findings are worded as suspicious indicators, not as confirmed viruses. Quarantine can copy a selected file, verify SHA-256, and remove the original only after the copy matches. Cleanup can preview a selected directory and delete only confirmed paths. Recycle Bin emptying, Windows update cleanup, drive enumeration, live Windows application inventory, monitoring, a real malware hash database, approved YARA rules, Telegram advertising, donations, updates, and code signing are not implemented. The UI does not invent those results.
 
 ## Linux checks
 

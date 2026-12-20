@@ -48,6 +48,13 @@ vi.mock("../services/ipc", () => ({
       errorMessage: null,
     }),
   listenProgress: () => Promise.resolve(() => undefined),
+  listQuarantineItems: () =>
+    Promise.resolve({
+      items: [],
+      storePath: "",
+      notes: ["A file is copied and hashed before the original is removed."],
+    }),
+  getCleanupCategories: () => Promise.resolve([]),
 }));
 
 function renderApp(path = "/") {
@@ -89,9 +96,24 @@ describe("navigation", () => {
     expect(screen.getByText(/does not promise complete detection/i)).toBeInTheDocument();
   });
 
-  it("does not render a cleanup action", () => {
+  it("keeps cleanup categories empty until a real preview", () => {
     renderApp("/cleanup");
-    expect(screen.queryByRole("button", { name: /clean/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview directory" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /delete selected/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId("empty-state")).toHaveTextContent(
+      "Categories stay empty until a real directory preview finds files",
+    );
+    expect(screen.getByText(/Temporary Files: 0 files, 0 bytes/)).toBeInTheDocument();
+    expect(screen.queryByText(/GB/)).not.toBeInTheDocument();
+  });
+
+  it("does not list sample quarantine items", async () => {
+    renderApp("/quarantine");
+    expect(await screen.findByTestId("empty-state")).toHaveTextContent(
+      "No files are in quarantine",
+    );
+    expect(screen.getByRole("button", { name: "Quarantine file" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
   });
 
   it("does not invent application groups before a real walk", async () => {

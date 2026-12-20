@@ -186,6 +186,59 @@ export type SystemOverview = {
   databaseRecoveredEmpty: boolean;
 };
 
+export type QuarantineItem = {
+  id: string;
+  originalPath: string;
+  storedPath: string;
+  sha256: string;
+  sizeBytes: number;
+  reason: string;
+  quarantinedAt: string;
+  restoredAt: string | null;
+  deletedAt: string | null;
+  status: string;
+  originalRemoved: boolean;
+  isolationComplete: boolean;
+};
+
+export type QuarantineList = {
+  items: QuarantineItem[];
+  storePath: string;
+  notes: string[];
+};
+
+export type CleanupFile = {
+  path: string;
+  sizeBytes: number;
+};
+
+export type CleanupCategoryPreview = {
+  id: string;
+  label: string;
+  fileCount: number;
+  totalBytes: number;
+  location: string;
+  consequence: string;
+  limitation: string | null;
+  deletable: boolean;
+  files: CleanupFile[];
+};
+
+export type CleanupPreview = {
+  id: string;
+  root: string;
+  categories: CleanupCategoryPreview[];
+  notes: string[];
+};
+
+export type CleanupResult = {
+  previewId: string;
+  filesDeleted: number;
+  filesFailed: number;
+  bytesFreed: number;
+  failedPaths: string[];
+};
+
 export function isAppError(value: unknown): value is AppError {
   if (typeof value !== "object" || value === null) {
     return false;

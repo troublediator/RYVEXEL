@@ -1,1 +1,548 @@
-//! Reserved for Phase 5. No cleanup preview or deletion is implemented here.
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use ryvexel_db::Database;
+use ryvexel_paths::{
+    is_protected_path, path_is_within, validate_directory_root, validate_existing_file,
+    walk_directory, WalkOptions,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::error::AppError;
+use crate::quarantine::store_dir;
+
+const BROWSER_MARKERS: &[&str] = &[
+    "chrome", "chromium", "firefox", "mozilla", "edge", "brave", "opera",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupFile {
+    pub path: String,
+    pub size_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupCategoryPreview {
+    pub id: String,
+    pub label: String,
+    pub file_count: i64,
+    pub total_bytes: i64,
+    pub location: String,
+    pub consequence: String,
+    pub limitation: Option<String>,
+    pub deletable: bool,
+    pub files: Vec<CleanupFile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupPreview {
+    pub id: String,
+    pub root: String,
+    pub categories: Vec<CleanupCategoryPreview>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupResult {
+    pub preview_id: String,
+    pub files_deleted: i64,
+    pub files_failed: i64,
+    pub bytes_freed: i64,
+    pub failed_paths: Vec<String>,
+}
+
+pub fn empty_categories() -> Vec<CleanupCategoryPreview> {
+    category_templates("", Vec::new())
+}
+
+pub fn preview_cleanup(
+    db: &Database,
+    database_path: &str,
+    root: &str,
+) -> Result<CleanupPreview, AppError> {
+    let trimmed = root.trim();
+    if trimmed.starts_with("//") || trimmed.starts_with("\\\\") {
+        return Err(AppError::invalid_argument(
+            "UNC and device paths are rejected.",
+        ));
+    }
+    let root_path = validate_directory_root(root).map_err(path_error)?;
+    if is_protected_path(&root_path, &protected_extra(database_path)) {
+        return Err(AppError::new(
+            "PROTECTED_PATH",
+            "This directory is protected. Cleanup preview is not offered for it.",
+            Some(root_path.display().to_string()),
+        ));
+    }
+
+    let cancel = AtomicBool::new(false);
+    let mut found: Vec<(PathBuf, i64)> = Vec::new();
+    walk_directory(
+        root,
+        &WalkOptions::default(),
+        &cancel,
+        |item| {
+            if item.skip_reason.is_some() {
+                return;
+            }
+            if item.metadata.is_symlink || item.metadata.is_dir {
+                return;
+            }
+            let path = PathBuf::from(&item.metadata.path);
+            if !path_is_within(&path, &root_path) {
+                return;
+            }
+            if is_protected_path(&path, &protected_extra(database_path)) {
+                return;
+            }
+            found.push((path, item.metadata.size_bytes as i64));
+        },
+        |_| {},
+    )
+    .map_err(path_error)?;
+
+    let categories = classify(&root_path, found);
+    let preview_body = serde_json::json!({
+        "root": root_path.to_string_lossy(),
+        "categories": categories,
+    });
+    let id = db.insert_cleanup_history("preview", &preview_body.to_string(), "previewed")?;
+    Ok(CleanupPreview {
+        id,
+        root: root_path.to_string_lossy().into_owned(),
+        categories,
+        notes: preview_notes(),
+    })
+}
+
+pub fn execute_cleanup(
+    db: &Database,
+    database_path: &str,
+    preview_id: &str,
+    confirmed_paths: &[String],
+    confirmed: bool,
+) -> Result<CleanupResult, AppError> {
+    if !confirmed {
+        return Err(AppError::new(
+            "CONFIRMATION_REQUIRED",
+            "Cleanup deletion requires confirmation of the preview list.",
+            None,
+        ));
+    }
+    if confirmed_paths.is_empty() {
+        return Err(AppError::invalid_argument(
+            "No confirmed paths were submitted.",
+        ));
+    }
+
+    let (category, preview_json) = db
+        .get_cleanup_preview(preview_id)?
+        .ok_or_else(|| AppError::invalid_argument("Cleanup preview was not found."))?;
+    if category != "preview" {
+        return Err(AppError::invalid_argument("Cleanup preview was not found."));
+    }
+    let body: serde_json::Value = serde_json::from_str(&preview_json).map_err(|err| {
+        AppError::new(
+            "INTERNAL",
+            "Stored cleanup preview could not be read.",
+            Some(err.to_string()),
+        )
+    })?;
+    let root = body
+        .get("root")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| AppError::new("INTERNAL", "Stored cleanup preview has no root.", None))?;
+    let root_path = validate_directory_root(root).map_err(path_error)?;
+    let categories: Vec<CleanupCategoryPreview> = serde_json::from_value(
+        body.get("categories")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([])),
+    )
+    .map_err(|err| {
+        AppError::new(
+            "INTERNAL",
+            "Stored cleanup categories could not be read.",
+            Some(err.to_string()),
+        )
+    })?;
+
+    let mut allowed = Vec::new();
+    for category in &categories {
+        if !category.deletable {
+            continue;
+        }
+        for file in &category.files {
+            allowed.push(file.path.clone());
+        }
+    }
+
+    let extra = protected_extra(database_path);
+    for path in confirmed_paths {
+        let absolute = ryvexel_paths::validate_absolute_path(path).map_err(path_error)?;
+        if !allowed.iter().any(|item| item == path) {
+            return Err(AppError::invalid_argument(
+                "A submitted path was not in the confirmed preview.",
+            ));
+        }
+        if !path_is_within(&absolute, &root_path) {
+            return Err(AppError::invalid_argument(
+                "A submitted path is outside the preview root.",
+            ));
+        }
+        if is_protected_path(&absolute, &extra) {
+            return Err(AppError::new(
+                "PROTECTED_PATH",
+                "Protected paths are not deleted.",
+                Some(path.clone()),
+            ));
+        }
+    }
+
+    let mut deleted = 0_i64;
+    let mut failed = 0_i64;
+    let mut bytes = 0_i64;
+    let mut failed_paths = Vec::new();
+
+    for path in confirmed_paths {
+        match delete_one(path, &root_path, &allowed, &extra) {
+            Ok(size) => {
+                deleted += 1;
+                bytes += size;
+            }
+            Err(_) => {
+                failed += 1;
+                failed_paths.push(path.clone());
+            }
+        }
+    }
+
+    let result = CleanupResult {
+        preview_id: preview_id.to_string(),
+        files_deleted: deleted,
+        files_failed: failed,
+        bytes_freed: bytes,
+        failed_paths,
+    };
+    db.finish_cleanup_history(
+        preview_id,
+        &serde_json::to_string(&result).unwrap_or_else(|_| "{}".into()),
+        bytes,
+        deleted,
+        failed,
+        if failed == 0 { "completed" } else { "partial" },
+    )?;
+    Ok(result)
+}
+
+fn delete_one(
+    path: &str,
+    root: &Path,
+    allowed: &[String],
+    extra: &[PathBuf],
+) -> Result<i64, AppError> {
+    if !allowed.iter().any(|item| item == path) {
+        return Err(AppError::invalid_argument(
+            "Path was not in the confirmed preview.",
+        ));
+    }
+    let checked = validate_existing_file(path).map_err(path_error)?;
+    if !path_is_within(&checked, root) {
+        return Err(AppError::invalid_argument(
+            "Path is outside the preview root.",
+        ));
+    }
+    if is_protected_path(&checked, extra) {
+        return Err(AppError::new(
+            "PROTECTED_PATH",
+            "Protected paths are not deleted.",
+            Some(checked.display().to_string()),
+        ));
+    }
+    let size = fs::metadata(&checked).map_err(io_error)?.len() as i64;
+    fs::remove_file(&checked).map_err(io_error)?;
+    Ok(size)
+}
+
+fn classify(root: &Path, files: Vec<(PathBuf, i64)>) -> Vec<CleanupCategoryPreview> {
+    let mut buckets: Vec<Vec<CleanupFile>> = vec![Vec::new(); 8];
+    for (path, size) in files {
+        if let Some(index) = category_index(&path) {
+            buckets[index].push(CleanupFile {
+                path: path.to_string_lossy().into_owned(),
+                size_bytes: size,
+            });
+        }
+    }
+    let location = root.to_string_lossy().into_owned();
+    category_templates(&location, buckets)
+}
+
+fn category_index(path: &Path) -> Option<usize> {
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let ext = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let lowered = path
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .replace('\\', "/");
+
+    if ext == "dmp" || ext == "mdmp" {
+        return Some(6);
+    }
+    if ext == "msi" || ext == "msix" {
+        return Some(5);
+    }
+    if ext == "log" {
+        return Some(3);
+    }
+    if ext == "tmp" || ext == "temp" {
+        return Some(0);
+    }
+    let components: Vec<&str> = lowered.split('/').collect();
+    let has_cache = components
+        .iter()
+        .any(|part| *part == "cache" || *part == "caches");
+    if has_cache
+        && BROWSER_MARKERS
+            .iter()
+            .any(|marker| lowered.contains(marker))
+    {
+        return Some(1);
+    }
+    if has_cache {
+        return Some(2);
+    }
+    let _ = name;
+    None
+}
+
+fn category_templates(
+    location: &str,
+    buckets: Vec<Vec<CleanupFile>>,
+) -> Vec<CleanupCategoryPreview> {
+    let specs = [
+        (
+            "temporary_files",
+            "Temporary Files",
+            "Removes files whose names end in .tmp or .temp.",
+            None,
+            true,
+        ),
+        (
+            "browser_cache",
+            "Browser Cache",
+            "Removes cache files under a browser cache folder that was actually found.",
+            None,
+            true,
+        ),
+        (
+            "application_cache",
+            "Application Cache",
+            "Removes files under a cache folder that was actually found.",
+            None,
+            true,
+        ),
+        (
+            "logs",
+            "Logs",
+            "Removes files whose names end in .log.",
+            None,
+            true,
+        ),
+        (
+            "recycle_bin",
+            "Recycle Bin",
+            "This build does not empty the recycle bin.",
+            Some(
+                "Recycle Bin cleanup needs the documented Windows APIs and is not performed here.",
+            ),
+            false,
+        ),
+        (
+            "old_installers",
+            "Old Installers",
+            "Removes installer files whose names end in .msi or .msix.",
+            None,
+            true,
+        ),
+        (
+            "crash_dumps",
+            "Crash Dumps",
+            "Removes files whose names end in .dmp or .mdmp.",
+            None,
+            true,
+        ),
+        (
+            "temporary_update_files",
+            "Temporary Update Files",
+            "System update files are not deleted by this application.",
+            Some("Temporary update files stay listed as not deleted by this application."),
+            false,
+        ),
+    ];
+
+    specs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (id, label, consequence, limitation, deletable))| {
+            let files = buckets.get(index).cloned().unwrap_or_default();
+            let files = if deletable { files } else { Vec::new() };
+            let total_bytes = files.iter().map(|file| file.size_bytes).sum();
+            CleanupCategoryPreview {
+                id: id.into(),
+                label: label.into(),
+                file_count: files.len() as i64,
+                total_bytes,
+                location: if files.is_empty() {
+                    String::new()
+                } else {
+                    location.to_string()
+                },
+                consequence: consequence.into(),
+                limitation: limitation.map(str::to_string),
+                deletable,
+                files,
+            }
+        })
+        .collect()
+}
+
+fn preview_notes() -> Vec<String> {
+    vec![
+        "Preview lists only files found in the selected directory.".into(),
+        "Empty categories stay empty until a real scan finds files.".into(),
+        "Deletion happens only for paths confirmed from this preview.".into(),
+    ]
+}
+
+fn protected_extra(database_path: &str) -> Vec<PathBuf> {
+    let store = store_dir(database_path);
+    let mut extra = vec![store];
+    if let Some(parent) = Path::new(database_path).parent() {
+        extra.push(parent.to_path_buf());
+    }
+    extra
+}
+
+fn path_error(err: ryvexel_paths::PathError) -> AppError {
+    AppError::new(
+        err.code(),
+        "The path did not pass the safety check.",
+        Some(err.to_string()),
+    )
+}
+
+fn io_error(err: std::io::Error) -> AppError {
+    AppError::new(
+        "PATH_IO_ERROR",
+        "The file operation failed.",
+        Some(err.to_string()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn setup() -> (tempfile::TempDir, Database, String) {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("db").join("ryvexel.sqlite");
+        fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let db = Database::open(&db_path).unwrap();
+        (dir, db, db_path.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn empty_directory_preview_keeps_categories_empty() {
+        let (dir, db, db_path) = setup();
+        let root = dir.path().join("empty");
+        fs::create_dir(&root).unwrap();
+        let preview = preview_cleanup(&db, &db_path, root.to_str().unwrap()).unwrap();
+        assert!(preview
+            .categories
+            .iter()
+            .all(|category| category.file_count == 0));
+        assert!(preview
+            .categories
+            .iter()
+            .all(|category| category.total_bytes == 0));
+    }
+
+    #[test]
+    fn preview_finds_real_temp_files_and_deletes_nothing() {
+        let (dir, db, db_path) = setup();
+        let root = dir.path().join("scan");
+        fs::create_dir(&root).unwrap();
+        let temp_file = root.join("cache.tmp");
+        fs::write(&temp_file, b"abcd").unwrap();
+        fs::write(root.join("keep.txt"), b"keep").unwrap();
+        let preview = preview_cleanup(&db, &db_path, root.to_str().unwrap()).unwrap();
+        let temps = preview
+            .categories
+            .iter()
+            .find(|category| category.id == "temporary_files")
+            .unwrap();
+        assert_eq!(temps.file_count, 1);
+        assert_eq!(temps.total_bytes, 4);
+        assert_eq!(temps.location, root.to_string_lossy());
+        assert!(!temps.consequence.is_empty());
+        let logs = preview
+            .categories
+            .iter()
+            .find(|category| category.id == "logs")
+            .unwrap();
+        assert_eq!(logs.file_count, 0);
+        assert!(temp_file.exists());
+        assert!(root.join("keep.txt").exists());
+    }
+
+    #[test]
+    fn execute_deletes_only_confirmed_preview_paths() {
+        let (dir, db, db_path) = setup();
+        let root = dir.path().join("scan");
+        fs::create_dir(&root).unwrap();
+        let temp_file = root.join("old.tmp");
+        let keep = root.join("keep.txt");
+        fs::write(&temp_file, b"temp").unwrap();
+        fs::write(&keep, b"keep").unwrap();
+        let preview = preview_cleanup(&db, &db_path, root.to_str().unwrap()).unwrap();
+        let confirmed = vec![temp_file.to_string_lossy().into_owned()];
+        assert!(execute_cleanup(&db, &db_path, &preview.id, &confirmed, false).is_err());
+        let outsider = vec![keep.to_string_lossy().into_owned()];
+        assert!(execute_cleanup(&db, &db_path, &preview.id, &outsider, true).is_err());
+        assert!(keep.exists());
+        assert!(temp_file.exists());
+        assert!(execute_cleanup(
+            &db,
+            &db_path,
+            &preview.id,
+            &["/tmp/../etc/passwd".into()],
+            true
+        )
+        .is_err());
+        let result = execute_cleanup(&db, &db_path, &preview.id, &confirmed, true).unwrap();
+        assert_eq!(result.files_deleted, 1);
+        assert!(!temp_file.exists());
+        assert!(keep.exists());
+    }
+
+    #[test]
+    fn rejects_traversal_and_system_preview_roots() {
+        let (_dir, db, db_path) = setup();
+        assert!(preview_cleanup(&db, &db_path, "/tmp/../etc").is_err());
+        assert!(preview_cleanup(&db, &db_path, "/etc").is_err());
+    }
+}

@@ -4,8 +4,13 @@ import {
   isAppError,
   type AppError,
   type AppSettings,
+  type CleanupCategoryPreview,
+  type CleanupPreview,
+  type CleanupResult,
   type DiskAnalysisResponse,
   type ProgressPayload,
+  type QuarantineItem,
+  type QuarantineList,
   type ScanResultsResponse,
   type ScanSessionRecord,
   type SettingsPatch,
@@ -94,6 +99,48 @@ export function getLatestDiskAnalysis(): Promise<DiskAnalysisResponse | null> {
 
 export function getLatestScan(): Promise<ScanResultsResponse | null> {
   return call<ScanResultsResponse | null>("get_latest_scan");
+}
+
+export function listQuarantineItems(): Promise<QuarantineList> {
+  return call<QuarantineList>("list_quarantine_items");
+}
+
+export function quarantineSelectedFile(path: string, reason: string): Promise<QuarantineItem> {
+  return call<QuarantineItem>("quarantine_selected_file", { request: { path, reason } });
+}
+
+export function restoreQuarantineItem(
+  id: string,
+  confirmed: boolean,
+  overwrite: boolean,
+): Promise<QuarantineItem> {
+  return call<QuarantineItem>("restore_quarantine_item", {
+    request: { id, confirmed, overwrite },
+  });
+}
+
+export function deleteQuarantineItem(id: string, confirmed: boolean): Promise<QuarantineItem> {
+  return call<QuarantineItem>("delete_quarantine_item", {
+    request: { id, confirmed, overwrite: false },
+  });
+}
+
+export function getCleanupCategories(): Promise<CleanupCategoryPreview[]> {
+  return call<CleanupCategoryPreview[]>("get_cleanup_categories");
+}
+
+export function previewCleanupDirectory(root: string): Promise<CleanupPreview> {
+  return call<CleanupPreview>("preview_cleanup_directory", { request: { root } });
+}
+
+export function executeCleanupPreview(
+  previewId: string,
+  confirmedPaths: string[],
+  confirmed: boolean,
+): Promise<CleanupResult> {
+  return call<CleanupResult>("execute_cleanup_preview", {
+    request: { previewId, confirmedPaths, confirmed },
+  });
 }
 
 export async function listenProgress(

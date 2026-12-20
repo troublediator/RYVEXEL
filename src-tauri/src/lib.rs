@@ -65,6 +65,13 @@ pub fn run() {
             commands::scan::get_latest_disk_analysis,
             commands::scan::get_latest_scan,
             commands::scan::find_duplicates,
+            commands::quarantine::list_quarantine_items,
+            commands::quarantine::quarantine_selected_file,
+            commands::quarantine::restore_quarantine_item,
+            commands::quarantine::delete_quarantine_item,
+            commands::quarantine::get_cleanup_categories,
+            commands::quarantine::preview_cleanup_directory,
+            commands::quarantine::execute_cleanup_preview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RYVEXEL");

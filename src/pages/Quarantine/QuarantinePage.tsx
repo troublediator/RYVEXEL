@@ -1,14 +1,228 @@
+import { useEffect, useState, type FormEvent } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
+import {
+  deleteQuarantineItem,
+  listQuarantineItems,
+  quarantineSelectedFile,
+  restoreQuarantineItem,
+} from "../../services/ipc";
+import { isAppError, type AppError, type QuarantineItem } from "../../types/ipc";
 
 export function QuarantinePage() {
+  const [path, setPath] = useState("");
+  const [reason, setReason] = useState("");
+  const [items, setItems] = useState<QuarantineItem[]>([]);
+  const [notes, setNotes] = useState<string[]>([]);
+  const [error, setError] = useState<AppError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState<Record<string, boolean>>({});
+  const [confirmOverwrite, setConfirmOverwrite] = useState<Record<string, boolean>>({});
+  const [confirmDelete, setConfirmDelete] = useState<Record<string, boolean>>({});
+
+  async function refresh() {
+    const list = await listQuarantineItems();
+    setItems(list.items);
+    setNotes(list.notes);
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    listQuarantineItems()
+      .then((list) => {
+        if (!cancelled) {
+          setItems(list.items);
+          setNotes(list.notes);
+        }
+      })
+      .catch((reasonValue: unknown) => {
+        if (!cancelled && isAppError(reasonValue) && reasonValue.code !== "IPC_UNAVAILABLE") {
+          setError(reasonValue);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function onQuarantine(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await quarantineSelectedFile(path, reason);
+      setPath("");
+      setReason("");
+      await refresh();
+    } catch (reasonValue: unknown) {
+      setError(
+        isAppError(reasonValue)
+          ? reasonValue
+          : { code: "IPC_ERROR", message: "The file was not quarantined.", details: null },
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRestore(item: QuarantineItem) {
+    setError(null);
+    try {
+      await restoreQuarantineItem(
+        item.id,
+        confirmRestore[item.id] === true,
+        confirmOverwrite[item.id] === true,
+      );
+      await refresh();
+    } catch (reasonValue: unknown) {
+      if (isAppError(reasonValue)) {
+        setError(reasonValue);
+      }
+    }
+  }
+
+  async function onDelete(item: QuarantineItem) {
+    setError(null);
+    try {
+      await deleteQuarantineItem(item.id, confirmDelete[item.id] === true);
+      await refresh();
+    } catch (reasonValue: unknown) {
+      if (isAppError(reasonValue)) {
+        setError(reasonValue);
+      }
+    }
+  }
+
   return (
     <>
       <PageHeader
         title="Quarantine"
-        description="Quarantine will copy a file, verify its hash, and only then remove the original."
+        description="Quarantine copies a file, verifies SHA-256, and removes the original only after the copy matches."
       />
-      <EmptyState detail="Quarantine is not implemented yet. This page does not list sample items and cannot restore or delete files." />
+      {error ? (
+        <div className="error-banner" role="alert">
+          {error.message}
+        </div>
+      ) : null}
+      <form className="panel form-grid" onSubmit={onQuarantine}>
+        <div className="field">
+          <label htmlFor="quarantine-path">File path</label>
+          <input
+            id="quarantine-path"
+            value={path}
+            onChange={(event) => setPath(event.target.value)}
+            placeholder="/absolute/path/file"
+            autoComplete="off"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="quarantine-reason">Reason</label>
+          <input
+            id="quarantine-reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            autoComplete="off"
+          />
+        </div>
+        <div className="actions">
+          <button
+            className="button"
+            type="submit"
+            disabled={busy || path.trim() === "" || reason.trim() === ""}
+          >
+            Quarantine file
+          </button>
+        </div>
+      </form>
+      {notes.length > 0 ? (
+        <ul className="note-list">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+      <div style={{ marginTop: 16 }}>
+        {items.length === 0 ? (
+          <EmptyState detail="No files are in quarantine. This page does not list sample items." />
+        ) : (
+          <section className="panel">
+            <ul className="note-list">
+              {items.map((item) => (
+                <li key={item.id}>
+                  <div>
+                    {item.originalPath} — {item.reason}. Hash {item.sha256}. Status {item.status}.
+                    Time {item.quarantinedAt}.
+                  </div>
+                  {!item.isolationComplete ? (
+                    <p className="muted">
+                      Isolation is not complete. The original file is still present.
+                    </p>
+                  ) : null}
+                  {item.status === "quarantined" ? (
+                    <div className="actions" style={{ marginTop: 8, flexWrap: "wrap" }}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={confirmRestore[item.id] === true}
+                          onChange={(event) =>
+                            setConfirmRestore((current) => ({
+                              ...current,
+                              [item.id]: event.target.checked,
+                            }))
+                          }
+                        />{" "}
+                        I confirm restore
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={confirmOverwrite[item.id] === true}
+                          onChange={(event) =>
+                            setConfirmOverwrite((current) => ({
+                              ...current,
+                              [item.id]: event.target.checked,
+                            }))
+                          }
+                        />{" "}
+                        I confirm overwrite if the original path is occupied
+                      </label>
+                      <button
+                        className="button secondary"
+                        type="button"
+                        disabled={confirmRestore[item.id] !== true}
+                        onClick={() => onRestore(item)}
+                      >
+                        Restore
+                      </button>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={confirmDelete[item.id] === true}
+                          onChange={(event) =>
+                            setConfirmDelete((current) => ({
+                              ...current,
+                              [item.id]: event.target.checked,
+                            }))
+                          }
+                        />{" "}
+                        I confirm permanent deletion
+                      </label>
+                      <button
+                        className="button secondary"
+                        type="button"
+                        disabled={confirmDelete[item.id] !== true}
+                        onClick={() => onDelete(item)}
+                      >
+                        Delete permanently
+                      </button>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
     </>
   );
 }
