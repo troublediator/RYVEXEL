@@ -2,6 +2,7 @@ mod error;
 mod groups;
 mod integrity;
 mod migrate;
+mod quarantine;
 mod scans;
 mod settings;
 mod threats;
@@ -19,6 +20,7 @@ pub use groups::{
 };
 pub use integrity::{check_integrity, foreign_keys_enabled};
 pub use migrate::{apply_migrations, SCHEMA_VERSION};
+pub use quarantine::{QuarantineInsert, QuarantineItemRecord};
 pub use scans::{
     DetectedFileInsert, DetectedFileRecord, DuplicateGroupInsert, DuplicateGroupRecord,
     FileMetadataInsert, ScanSessionRecord,

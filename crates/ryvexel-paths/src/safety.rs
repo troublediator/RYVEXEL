@@ -1,0 +1,130 @@
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use crate::error::PathError;
+
+const MAX_PATH_LEN: usize = 4096;
+
+pub fn validate_absolute_path(input: &str) -> Result<PathBuf, PathError> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(PathError::Invalid("path is empty".into()));
+    }
+    if trimmed.len() > MAX_PATH_LEN {
+        return Err(PathError::Invalid("path is too long".into()));
+    }
+    if trimmed.chars().any(|ch| ch.is_control()) {
+        return Err(PathError::Invalid(
+            "path contains control characters".into(),
+        ));
+    }
+    if trimmed.starts_with("\\\\") || trimmed.starts_with("//") {
+        return Err(PathError::Invalid(
+            "UNC and device paths are rejected".into(),
+        ));
+    }
+    if trimmed.len() >= 4 && trimmed.as_bytes()[1] == b':' && trimmed.contains("\\\\?\\") {
+        return Err(PathError::Invalid("device paths are rejected".into()));
+    }
+    let path = Path::new(trimmed);
+    if !path.is_absolute() {
+        return Err(PathError::Invalid("path must be absolute".into()));
+    }
+    if path
+        .components()
+        .any(|component| component == Component::ParentDir)
+    {
+        return Err(PathError::Invalid(
+            "path must not contain parent-directory segments".into(),
+        ));
+    }
+    Ok(path.to_path_buf())
+}
+
+pub fn validate_existing_file(input: &str) -> Result<PathBuf, PathError> {
+    let path = validate_absolute_path(input)?;
+    reject_symlink_components(&path)?;
+    let metadata = fs::symlink_metadata(&path)
+        .map_err(|err| PathError::NotDirectory(format!("{} ({err})", path.display())))?;
+    if metadata.file_type().is_symlink() {
+        return Err(PathError::Invalid(
+            "symbolic links are not followed for quarantine or deletion".into(),
+        ));
+    }
+    if !metadata.is_file() {
+        return Err(PathError::Invalid("path is not a regular file".into()));
+    }
+    Ok(path)
+}
+
+pub fn reject_symlink_components(path: &Path) -> Result<(), PathError> {
+    let mut current = PathBuf::new();
+    for component in path.components() {
+        current.push(component);
+        if current.exists() {
+            let metadata = fs::symlink_metadata(&current)?;
+            if metadata.file_type().is_symlink() {
+                return Err(PathError::Invalid(format!(
+                    "path component is a symbolic link: {}",
+                    current.display()
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn path_is_within(path: &Path, root: &Path) -> bool {
+    let path = normalize_for_compare(path);
+    let root = normalize_for_compare(root);
+    path == root || path.starts_with(&(root.clone() + "/"))
+}
+
+pub fn is_protected_path(path: &Path, extra_roots: &[PathBuf]) -> bool {
+    let normalized = normalize_for_compare(path);
+    for root in protected_roots()
+        .into_iter()
+        .chain(extra_roots.iter().cloned())
+    {
+        let protected = normalize_for_compare(&root);
+        if normalized == protected || normalized.starts_with(&(protected + "/")) {
+            return true;
+        }
+    }
+    false
+}
+
+fn protected_roots() -> Vec<PathBuf> {
+    let mut roots = vec![
+        PathBuf::from("/bin"),
+        PathBuf::from("/sbin"),
+        PathBuf::from("/usr"),
+        PathBuf::from("/etc"),
+        PathBuf::from("/boot"),
+        PathBuf::from("/lib"),
+        PathBuf::from("/lib64"),
+        PathBuf::from("/proc"),
+        PathBuf::from("/sys"),
+        PathBuf::from("/dev"),
+        PathBuf::from("/root"),
+    ];
+    if let Ok(windir) = std::env::var("WINDIR") {
+        roots.push(PathBuf::from(windir));
+    } else {
+        roots.push(PathBuf::from("C:\\Windows"));
+    }
+    roots.push(PathBuf::from("C:\\Program Files"));
+    roots.push(PathBuf::from("C:\\Program Files (x86)"));
+    roots
+}
+
+fn normalize_for_compare(path: &Path) -> String {
+    let mut value = path.to_string_lossy().replace('\\', "/");
+    while value.contains("//") {
+        value = value.replace("//", "/");
+    }
+    if value.len() > 1 {
+        value = value.trim_end_matches('/').to_string();
+    }
+    value.to_ascii_lowercase()
+}

@@ -1,0 +1,40 @@
+use std::fs;
+use std::path::Path;
+
+use ryvexel_paths::{
+    is_protected_path, path_is_within, validate_absolute_path, validate_existing_file,
+};
+use tempfile::tempdir;
+
+#[test]
+fn rejects_traversal_relative_and_unc_paths() {
+    assert!(validate_absolute_path("relative.txt").is_err());
+    assert!(validate_absolute_path("/tmp/../etc/passwd").is_err());
+    assert!(validate_absolute_path("//server/share/file.txt").is_err());
+    assert!(validate_absolute_path("").is_err());
+}
+
+#[test]
+fn accepts_a_real_temp_file_and_rejects_a_symlink() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("sample.txt");
+    fs::write(&file, b"abc").unwrap();
+    assert!(validate_existing_file(file.to_str().unwrap()).is_ok());
+
+    let link = dir.path().join("link.txt");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    assert!(validate_existing_file(link.to_str().unwrap()).is_err());
+}
+
+#[test]
+fn protected_system_locations_are_recognized() {
+    assert!(is_protected_path(Path::new("/etc/passwd"), &[]));
+    assert!(is_protected_path(Path::new("/usr/bin/true"), &[]));
+    let dir = tempdir().unwrap();
+    assert!(!is_protected_path(&dir.path().join("cache.tmp"), &[]));
+    assert!(path_is_within(
+        &dir.path().join("nested/file.txt"),
+        dir.path()
+    ));
+    assert!(!path_is_within(Path::new("/tmp/other"), dir.path()));
+}
