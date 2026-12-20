@@ -48,6 +48,7 @@ pub fn run() {
                 db: std::sync::Mutex::new(db),
                 open_outcome: outcome,
                 database_path: path.to_string_lossy().into_owned(),
+                active_task: std::sync::Mutex::new(None),
             });
             Ok(())
         })
@@ -55,6 +56,15 @@ pub fn run() {
             commands::settings::get_settings,
             commands::settings::update_settings,
             commands::overview::get_system_overview,
+            commands::scan::start_scan,
+            commands::scan::start_disk_analysis,
+            commands::scan::cancel_scan,
+            commands::scan::get_scan_status,
+            commands::scan::get_scan_results,
+            commands::scan::get_disk_analysis,
+            commands::scan::get_latest_disk_analysis,
+            commands::scan::get_latest_scan,
+            commands::scan::find_duplicates,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RYVEXEL");
@@ -109,5 +119,82 @@ mod tests {
     fn registered_event_catalog_includes_specification_names() {
         assert!(events::all_event_names().contains(&"scan:started"));
         assert!(events::all_event_names().contains(&"disk:completed"));
+    }
+
+    #[test]
+    fn real_directory_walk_persists_measured_sizes() {
+        use ryvexel_db::{DetectedFileInsert, FileMetadataInsert};
+        use ryvexel_paths::{walk_directory, WalkOptions};
+        use std::fs;
+        use std::sync::atomic::AtomicBool;
+
+        let fixture = tempdir().unwrap();
+        fs::write(fixture.path().join("alpha.txt"), b"abcd").unwrap();
+        fs::create_dir(fixture.path().join("sub")).unwrap();
+        fs::write(fixture.path().join("sub").join("beta.txt"), b"efghij").unwrap();
+
+        let db_dir = tempdir().unwrap();
+        let db = Database::open(db_dir.path().join("ryvexel.sqlite")).unwrap();
+        let session = db
+            .create_scan_session("disk", "balanced", "2026-12-21T00:00:00Z")
+            .unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut files = Vec::new();
+        let mut metadata = Vec::new();
+        let summary = walk_directory(
+            fixture.path().to_str().unwrap(),
+            &WalkOptions::default(),
+            &cancel,
+            |item| {
+                files.push(DetectedFileInsert {
+                    path: item.metadata.path.clone(),
+                    size_bytes: item.metadata.size_bytes as i64,
+                    allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
+                    sha256: None,
+                    skip_reason: item.skip_reason.clone(),
+                    analysis_status: if item.skip_reason.is_some() {
+                        "skipped".into()
+                    } else {
+                        "metadata".into()
+                    },
+                });
+                metadata.push(FileMetadataInsert {
+                    path: item.metadata.path.clone(),
+                    name: item.metadata.name.clone(),
+                    extension: item.metadata.extension.clone(),
+                    size_bytes: item.metadata.size_bytes as i64,
+                    allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
+                    created_at_fs: item.metadata.created_at_fs.clone(),
+                    modified_at_fs: item.metadata.modified_at_fs.clone(),
+                    accessed_at_fs: item.metadata.accessed_at_fs.clone(),
+                    sha256: None,
+                    volume_serial: item.metadata.identity.as_ref().map(|id| id.volume.clone()),
+                    file_index: item.metadata.identity.as_ref().map(|id| id.index.clone()),
+                    hardlink_count: item.metadata.hardlink_count.map(|value| value as i64),
+                    file_type: "file".into(),
+                    analysis_status: "metadata".into(),
+                });
+            },
+            |_| {},
+        )
+        .unwrap();
+        db.insert_walk_batch(&session, &files, &metadata).unwrap();
+        db.finish_scan_session(
+            &session,
+            "completed",
+            "2026-12-21T00:01:00Z",
+            summary.files_checked as i64,
+            summary.files_skipped as i64,
+            None,
+            None,
+        )
+        .unwrap();
+
+        assert_eq!(summary.files_checked, 2);
+        let (total, _) = db.session_size_totals(&session).unwrap();
+        assert_eq!(total, 10);
+        let stored = db.list_detected_files(&session, 10, 0).unwrap();
+        assert_eq!(stored.len(), 2);
+        assert!(stored.iter().all(|file| file.modified_at_fs.is_some()));
     }
 }

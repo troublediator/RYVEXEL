@@ -14,11 +14,13 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 ryvexel-db = { path = "../crates/ryvexel-db" }
+ryvexel-paths = { path = "../crates/ryvexel-paths" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
 thiserror = "2"
+time = { version = "0.3", features = ["formatting"] }
 tracing = "0.1"
 
 [dev-dependencies]

@@ -6,8 +6,6 @@ use crate::error::AppError;
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemOverview {
-    /// Always `notCollected` in Foundation: disk, Defender, and process
-    /// readings are not implemented yet. The UI must not invent numbers.
     pub data_status: &'static str,
     pub last_scan: Option<ScanSessionSummary>,
     pub scan_session_count: i64,
@@ -30,21 +28,18 @@ pub struct DriveSummary {
 pub fn build_overview(db: &Database, database_recovered_empty: bool) -> Result<SystemOverview, AppError> {
     let last_scan = db.latest_scan_session()?;
     let scan_session_count = db.scan_session_count()?;
-    let threat_count = if scan_session_count == 0 {
-        None
-    } else {
-        let count: i64 = db.connection().query_row(
-            "SELECT COUNT(*) FROM threat_detections WHERE status = 'open'",
-            [],
-            |row| row.get(0),
-        )?;
-        Some(count)
-    };
+    // Threat detection is not installed. A completed directory walk is not
+    // evidence that the machine has zero threats.
+    let threat_count = None;
+    let _ = scan_session_count;
 
     let mut notes = vec![
-        "Drive sizes, installed applications, cleanup estimates, and protection status are not collected in this Foundation build.".into(),
-        "No threat database or YARA rules are installed. An empty detection table is not a scan result.".into(),
+        "Drive enumeration, installed applications, cleanup estimates, and protection status are not collected yet.".into(),
+        "No threat database or YARA rules are installed. A directory walk is not a threat scan.".into(),
     ];
+    if last_scan.is_some() {
+        notes.push("Last scan values come from a real local directory walk stored in SQLite.".into());
+    }
     if database_recovered_empty {
         notes.insert(
             0,
@@ -53,7 +48,11 @@ pub fn build_overview(db: &Database, database_recovered_empty: bool) -> Result<S
     }
 
     Ok(SystemOverview {
-        data_status: "notCollected",
+        data_status: if last_scan.is_some() {
+            "partial"
+        } else {
+            "notCollected"
+        },
         last_scan,
         scan_session_count,
         threat_count,
