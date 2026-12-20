@@ -86,6 +86,7 @@ describe("navigation", () => {
     renderApp("/security-scanner");
     expect(await screen.findByRole("button", { name: "Walk directory" })).toBeDisabled();
     expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/does not promise complete detection/i)).toBeInTheDocument();
   });
 
   it("does not render a cleanup action", () => {

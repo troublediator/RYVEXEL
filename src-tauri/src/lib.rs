@@ -297,4 +297,105 @@ mod tests {
             .iter()
             .any(|name| name == "digitalSignature"));
     }
+
+    #[test]
+    fn custom_scan_persists_honest_threat_results_for_synthetic_fixtures() {
+        use ryvexel_db::{DetectedFileInsert, FileMetadataInsert};
+        use std::fs;
+
+        let fixture = tempdir().unwrap();
+        fs::write(fixture.path().join("plain.txt"), b"plain").unwrap();
+        let mut corrupt = vec![0_u8; 16];
+        corrupt[0] = b'M';
+        corrupt[1] = b'Z';
+        fs::write(fixture.path().join("broken.exe"), corrupt).unwrap();
+
+        let db = Database::open(tempdir().unwrap().path().join("ryvexel.sqlite")).unwrap();
+        let session = db
+            .create_scan_session("custom", "balanced", "2026-12-21T00:00:00Z")
+            .unwrap();
+        db.insert_walk_batch(
+            &session,
+            &[
+                DetectedFileInsert {
+                    path: fixture
+                        .path()
+                        .join("plain.txt")
+                        .to_string_lossy()
+                        .into_owned(),
+                    size_bytes: 5,
+                    allocated_bytes: Some(5),
+                    sha256: None,
+                    skip_reason: None,
+                    analysis_status: "metadata".into(),
+                },
+                DetectedFileInsert {
+                    path: fixture
+                        .path()
+                        .join("broken.exe")
+                        .to_string_lossy()
+                        .into_owned(),
+                    size_bytes: 16,
+                    allocated_bytes: Some(16),
+                    sha256: None,
+                    skip_reason: None,
+                    analysis_status: "metadata".into(),
+                },
+            ],
+            &[
+                FileMetadataInsert {
+                    path: fixture
+                        .path()
+                        .join("plain.txt")
+                        .to_string_lossy()
+                        .into_owned(),
+                    name: "plain.txt".into(),
+                    extension: Some("txt".into()),
+                    size_bytes: 5,
+                    allocated_bytes: Some(5),
+                    created_at_fs: None,
+                    modified_at_fs: None,
+                    accessed_at_fs: None,
+                    sha256: None,
+                    volume_serial: None,
+                    file_index: None,
+                    hardlink_count: None,
+                    file_type: "file".into(),
+                    analysis_status: "metadata".into(),
+                },
+                FileMetadataInsert {
+                    path: fixture
+                        .path()
+                        .join("broken.exe")
+                        .to_string_lossy()
+                        .into_owned(),
+                    name: "broken.exe".into(),
+                    extension: Some("exe".into()),
+                    size_bytes: 16,
+                    allocated_bytes: Some(16),
+                    created_at_fs: None,
+                    modified_at_fs: None,
+                    accessed_at_fs: None,
+                    sha256: None,
+                    volume_serial: None,
+                    file_index: None,
+                    hardlink_count: None,
+                    file_type: "file".into(),
+                    analysis_status: "metadata".into(),
+                },
+            ],
+        )
+        .unwrap();
+
+        let snapshot = crate::threat_detection::analyze_session(&db, &session).unwrap();
+        assert_eq!(snapshot.files_analyzed, 2);
+        assert_eq!(snapshot.corrupt_pe_files, 1);
+        assert!(snapshot.detections.is_empty());
+        assert!(!snapshot.status.indicator_database_installed);
+        assert!(snapshot
+            .detections
+            .iter()
+            .all(|item| !item.wording.to_ascii_lowercase().contains("virus detected")));
+        assert_eq!(db.list_threat_detections(&session).unwrap().len(), 0);
+    }
 }

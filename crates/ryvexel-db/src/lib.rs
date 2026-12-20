@@ -4,6 +4,7 @@ mod integrity;
 mod migrate;
 mod scans;
 mod settings;
+mod threats;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ pub use scans::{
     FileMetadataInsert, ScanSessionRecord,
 };
 pub use settings::{AppSettings, SettingsPatch};
+pub use threats::{SessionAnalysisFile, ThreatDetectionInsert, ThreatDetectionRecord};
 
 #[derive(Debug)]
 pub struct Database {

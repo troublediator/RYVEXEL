@@ -13,4 +13,5 @@ This slice walks one user-entered absolute directory and then groups walked file
 - Group card sizes include only files that met the inclusion rule. Hard links do not add the same identity twice.
 - Windows signature, Uninstall registry, process, and startup sources are unavailable on this Linux host and are recorded as unavailable.
 - If `installed_apps` is empty, grouping does not cluster files by name.
-- Threat databases and YARA are not part of this slice. A completed walk is not reported as zero threats.
+- Disk analysis still does not classify files as threats. Security Scanner stores detection results separately.
+- A completed walk is not reported as zero threats.

@@ -10,7 +10,11 @@ import {
   listenProgress,
   startScan,
 } from "../../services/ipc";
-import { isAppError, type AppError, type ScanResultsResponse } from "../../types/ipc";
+import {
+  isAppError,
+  type AppError,
+  type ScanResultsResponse,
+} from "../../types/ipc";
 
 export function SecurityScannerPage() {
   const [root, setRoot] = useState("");
@@ -99,7 +103,7 @@ export function SecurityScannerPage() {
     <>
       <PageHeader
         title="Security Scanner"
-        description="Custom directory walk only. Quick Scan, Full Scan, hash databases, and YARA are not installed."
+        description="Custom directory scan. This page does not promise complete detection and does not replace Microsoft Defender."
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -139,16 +143,57 @@ export function SecurityScannerPage() {
               Session {results.session.status}: {results.session.filesChecked} files checked,{" "}
               {results.session.filesSkipped} skipped.
             </p>
-            <p className="muted">
-              No threat database or YARA rules are installed. Walked files are listed as filesystem
-              objects, not as detections.
-            </p>
+            <ThreatResults scan={results.threatScan} />
             <FileTable files={results.files} />
           </section>
         ) : (
           <EmptyState detail="Choose a directory to walk. This page does not show sample detections." />
         )}
       </div>
+    </>
+  );
+}
+
+function ThreatResults({ scan }: { scan: ScanResultsResponse["threatScan"] }) {
+  if (!scan) {
+    return (
+      <p className="muted">
+        Threat detection results have not been stored for this session. No detections are invented.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <p className="muted">
+        Analyzed {scan.filesAnalyzed} files, skipped {scan.filesSkipped}, corrupt PE files{" "}
+        {scan.corruptPeFiles}.
+      </p>
+      <ul className="note-list">
+        {scan.status.notes.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+      </ul>
+      <p className="muted">
+        Authenticode: {scan.status.authenticode}. YARA rules installed:{" "}
+        {scan.status.yara.rulesInstalled ? "yes" : "no"}. Indicator database installed:{" "}
+        {scan.status.indicatorDatabaseInstalled ? "yes" : "no"}.
+      </p>
+      <h2>Stored findings</h2>
+      {scan.detections.length === 0 ? (
+        <p className="muted">
+          No findings were stored for this session. That is not a statement that the files are clean.
+        </p>
+      ) : (
+        <ul className="note-list">
+          {scan.detections.map((detection) => (
+            <li key={detection.id}>
+              {detection.wording} {detection.path}. Severity {detection.severity}, confidence{" "}
+              {detection.confidence}. Source {detection.ruleSource}.
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

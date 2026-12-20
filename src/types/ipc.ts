@@ -70,10 +70,49 @@ export type DuplicateGroupRecord = {
   members: string[];
 };
 
+export type ThreatDetectionRecord = {
+  id: string;
+  sessionId: string | null;
+  category: string;
+  severity: string;
+  confidence: string;
+  path: string;
+  sha256: string | null;
+  reasonsJson: string;
+  ruleSource: string;
+  detectedAt: string;
+  status: string;
+  wording: string;
+};
+
+export type ThreatScanSnapshot = {
+  status: {
+    indicatorDatabaseInstalled: boolean;
+    indicatorSource: string;
+    indicatorLabel: string;
+    indicatorCount: number;
+    yara: {
+      engineAvailable: boolean;
+      rulesInstalled: boolean;
+      ruleCount: number;
+      source: string;
+      note: string;
+    };
+    authenticode: string;
+    behavioral: string;
+    notes: string[];
+  };
+  detections: ThreatDetectionRecord[];
+  filesAnalyzed: number;
+  filesSkipped: number;
+  corruptPeFiles: number;
+};
+
 export type ScanResultsResponse = {
   session: ScanSessionRecord;
   totalFiles: number;
   files: DetectedFileRecord[];
+  threatScan: ThreatScanSnapshot | null;
 };
 
 export type GroupMember = {

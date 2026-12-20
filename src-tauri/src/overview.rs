@@ -25,7 +25,10 @@ pub struct DriveSummary {
     pub free_bytes: i64,
 }
 
-pub fn build_overview(db: &Database, database_recovered_empty: bool) -> Result<SystemOverview, AppError> {
+pub fn build_overview(
+    db: &Database,
+    database_recovered_empty: bool,
+) -> Result<SystemOverview, AppError> {
     let last_scan = db.latest_scan_session()?;
     let scan_session_count = db.scan_session_count()?;
     // Threat detection is not installed. A completed directory walk is not
@@ -35,10 +38,12 @@ pub fn build_overview(db: &Database, database_recovered_empty: bool) -> Result<S
 
     let mut notes = vec![
         "Drive enumeration, installed applications, cleanup estimates, and protection status are not collected yet.".into(),
-        "No threat database or YARA rules are installed. A directory walk is not a threat scan.".into(),
+        "Threat detection does not promise complete detection. The shipped indicator database and YARA rules are empty. A stored finding count is not a claim that the machine is clean.".into(),
     ];
     if last_scan.is_some() {
-        notes.push("Last scan values come from a real local directory walk stored in SQLite.".into());
+        notes.push(
+            "Last scan values come from a real local directory walk stored in SQLite.".into(),
+        );
     }
     if database_recovered_empty {
         notes.insert(

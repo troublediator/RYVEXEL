@@ -1,6 +1,7 @@
 use ryvexel_db::{DetectedFileRecord, DuplicateGroupRecord, ScanSessionRecord};
 
 use crate::file_intelligence::{load_snapshot, GroupingSnapshot};
+use crate::threat_detection::{load_snapshot as load_threat_snapshot, ThreatScanSnapshot};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -40,6 +41,7 @@ pub struct ScanResultsResponse {
     pub session: ScanSessionRecord,
     pub total_files: i64,
     pub files: Vec<DetectedFileRecord>,
+    pub threat_scan: Option<ThreatScanSnapshot>,
 }
 
 #[derive(Debug, Serialize)]
@@ -107,6 +109,7 @@ pub fn get_scan_results(
     Ok(ScanResultsResponse {
         total_files: db.detected_file_count(&request.session_id)?,
         files: db.list_detected_files(&request.session_id, limit, offset)?,
+        threat_scan: load_threat_snapshot(&db, &request.session_id)?,
         session,
     })
 }
@@ -170,6 +173,7 @@ pub fn get_latest_scan(state: State<AppState>) -> Result<Option<ScanResultsRespo
     Ok(Some(ScanResultsResponse {
         total_files: db.detected_file_count(&session.id)?,
         files: db.list_detected_files(&session.id, 100, 0)?,
+        threat_scan: load_threat_snapshot(&db, &session.id)?,
         session,
     }))
 }
