@@ -1,3 +1,3 @@
 [workspace]
-members = ["src-tauri", "crates/ryvexel-db", "crates/ryvexel-paths"]
+members = ["src-tauri", "crates/ryvexel-db", "crates/ryvexel-paths", "crates/ryvexel-intel"]
 resolver = "2"
