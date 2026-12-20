@@ -92,4 +92,13 @@ describe("navigation", () => {
     renderApp("/cleanup");
     expect(screen.queryByRole("button", { name: /clean/i })).not.toBeInTheDocument();
   });
+
+  it("does not invent application groups before a real walk", async () => {
+    renderApp("/disk-analyzer");
+    expect(await screen.findByTestId("empty-state")).toHaveTextContent(
+      "Enter an absolute directory path to walk real files",
+    );
+    expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/World of Tanks/i)).not.toBeInTheDocument();
+  });
 });

@@ -159,9 +159,10 @@ export function DiskAnalyzerPage() {
             </p>
             <p className="muted">
               Threat detection is not installed. This walk does not classify files as threats.
-              Application grouping is not implemented.
             </p>
             <FileTable files={analysis.files} />
+            <h2>Application groups</h2>
+            <GroupingResults grouping={analysis.grouping} />
             <h2>Duplicates</h2>
             {analysis.duplicates.length === 0 ? (
               <p className="muted">No duplicate groups were found in this walk.</p>
@@ -181,6 +182,60 @@ export function DiskAnalyzerPage() {
           <EmptyState detail="Enter an absolute directory path to walk real files. No drive sizes are shown until that walk finishes." />
         )}
       </div>
+    </>
+  );
+}
+
+function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["grouping"] }) {
+  if (!grouping) {
+    return (
+      <p className="muted">
+        Grouping has not been stored for this session. No application groups are invented.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <p className="muted">
+        Application records used: {grouping.applicationRecordCount}. Inclusion threshold:{" "}
+        {grouping.threshold}. A name match alone does not merge files.
+      </p>
+      {grouping.unavailableSignals.length > 0 ? (
+        <p className="muted">Unavailable signals: {grouping.unavailableSignals.join(", ")}.</p>
+      ) : null}
+      {grouping.notes.length > 0 ? (
+        <ul className="note-list">
+          {grouping.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+      {grouping.groups.length === 0 ? (
+        <p className="muted">No application groups were formed from the available signals.</p>
+      ) : (
+        <ul className="note-list">
+          {grouping.groups.map((group) => (
+            <li key={group.applicationId}>
+              {group.displayName}: {group.members.length} files, {group.totalBytes} bytes
+              {group.primaryPath ? `, primary path ${group.primaryPath}` : ""}. Config{" "}
+              {group.configBytes}, cache {group.cacheBytes}, logs {group.logBytes}.
+            </li>
+          ))}
+        </ul>
+      )}
+      {grouping.possibleLinks.length > 0 ? (
+        <>
+          <h2>Possible links, not included</h2>
+          <ul className="note-list">
+            {grouping.possibleLinks.map((link) => (
+              <li key={`${link.applicationId}:${link.path}`}>
+                {link.path} → {link.applicationName}: {link.reason}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
     </>
   );
 }

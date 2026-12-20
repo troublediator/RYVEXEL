@@ -1,4 +1,6 @@
 use ryvexel_db::{DetectedFileRecord, DuplicateGroupRecord, ScanSessionRecord};
+
+use crate::file_intelligence::{load_snapshot, GroupingSnapshot};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -48,11 +50,15 @@ pub struct DiskAnalysisResponse {
     pub allocated_bytes: Option<i64>,
     pub files: Vec<DetectedFileRecord>,
     pub duplicates: Vec<DuplicateGroupRecord>,
+    pub grouping: Option<GroupingSnapshot>,
     pub threat_detection: &'static str,
 }
 
 #[tauri::command]
-pub fn start_scan(app: AppHandle, request: StartDirectoryRequest) -> Result<StartTaskResponse, AppError> {
+pub fn start_scan(
+    app: AppHandle,
+    request: StartDirectoryRequest,
+) -> Result<StartTaskResponse, AppError> {
     let session_id = start_directory_task(app, "custom", &request.root, false)?;
     Ok(StartTaskResponse { session_id })
 }
@@ -76,9 +82,10 @@ pub fn get_scan_status(
     state: State<AppState>,
     request: SessionRequest,
 ) -> Result<ScanSessionRecord, AppError> {
-    let db = state.db.lock().map_err(|_| {
-        AppError::new("INTERNAL", "The database lock is poisoned.", None)
-    })?;
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "The database lock is poisoned.", None))?;
     db.get_scan_session(&request.session_id)?
         .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))
 }
@@ -90,9 +97,10 @@ pub fn get_scan_results(
 ) -> Result<ScanResultsResponse, AppError> {
     let limit = request.limit.unwrap_or(100).clamp(1, 500);
     let offset = request.offset.unwrap_or(0).max(0);
-    let db = state.db.lock().map_err(|_| {
-        AppError::new("INTERNAL", "The database lock is poisoned.", None)
-    })?;
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "The database lock is poisoned.", None))?;
     let session = db
         .get_scan_session(&request.session_id)?
         .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))?;
@@ -108,9 +116,10 @@ pub fn get_disk_analysis(
     state: State<AppState>,
     request: SessionRequest,
 ) -> Result<DiskAnalysisResponse, AppError> {
-    let db = state.db.lock().map_err(|_| {
-        AppError::new("INTERNAL", "The database lock is poisoned.", None)
-    })?;
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "The database lock is poisoned.", None))?;
     let session = db
         .get_scan_session(&request.session_id)?
         .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))?;
@@ -118,6 +127,7 @@ pub fn get_disk_analysis(
     Ok(DiskAnalysisResponse {
         files: db.list_detected_files(&request.session_id, 100, 0)?,
         duplicates: db.list_duplicate_groups(&request.session_id)?,
+        grouping: load_snapshot(&db, &request.session_id)?,
         session,
         total_bytes,
         allocated_bytes,
@@ -129,9 +139,10 @@ pub fn get_disk_analysis(
 pub fn get_latest_disk_analysis(
     state: State<AppState>,
 ) -> Result<Option<DiskAnalysisResponse>, AppError> {
-    let db = state.db.lock().map_err(|_| {
-        AppError::new("INTERNAL", "The database lock is poisoned.", None)
-    })?;
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "The database lock is poisoned.", None))?;
     let Some(session) = db.latest_session_of_kind("disk")? else {
         return Ok(None);
     };
@@ -139,6 +150,7 @@ pub fn get_latest_disk_analysis(
     Ok(Some(DiskAnalysisResponse {
         files: db.list_detected_files(&session.id, 100, 0)?,
         duplicates: db.list_duplicate_groups(&session.id)?,
+        grouping: load_snapshot(&db, &session.id)?,
         session,
         total_bytes,
         allocated_bytes,
@@ -148,9 +160,10 @@ pub fn get_latest_disk_analysis(
 
 #[tauri::command]
 pub fn get_latest_scan(state: State<AppState>) -> Result<Option<ScanResultsResponse>, AppError> {
-    let db = state.db.lock().map_err(|_| {
-        AppError::new("INTERNAL", "The database lock is poisoned.", None)
-    })?;
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "The database lock is poisoned.", None))?;
     let Some(session) = db.latest_session_of_kind("custom")? else {
         return Ok(None);
     };
@@ -166,9 +179,10 @@ pub fn find_duplicates(
     state: State<AppState>,
     request: SessionRequest,
 ) -> Result<Vec<DuplicateGroupRecord>, AppError> {
-    let db = state.db.lock().map_err(|_| {
-        AppError::new("INTERNAL", "The database lock is poisoned.", None)
-    })?;
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::new("INTERNAL", "The database lock is poisoned.", None))?;
     if db.get_scan_session(&request.session_id)?.is_none() {
         return Err(AppError::new(
             "INVALID_ARGUMENT",

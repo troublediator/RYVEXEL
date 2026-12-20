@@ -1,6 +1,6 @@
 # Selected-directory analysis
 
-This slice walks one user-entered absolute directory.
+This slice walks one user-entered absolute directory and then groups walked files against stored application records.
 
 - The walk does not follow symlinks. A symlink is counted as skipped.
 - Directory identity uses Linux device and inode numbers to stop cycles.
@@ -8,4 +8,9 @@ This slice walks one user-entered absolute directory.
 - Allocated size on Linux is `st_blocks * 512` when metadata can be read.
 - Created, modified, and accessed timestamps are stored separately. Accessed time is not last-run time.
 - Duplicate detection groups by size, then SHA-256. Hard links share identity and do not add wasted bytes.
-- Threat databases, YARA, and application grouping are not part of this slice.
+- File Intelligence uses the ten signals in the architecture. A name or folder-name match alone does not create a group.
+- Inclusion requires a strong signal, or two independent signals whose combined score is at least `0.55`.
+- Group card sizes include only files that met the inclusion rule. Hard links do not add the same identity twice.
+- Windows signature, Uninstall registry, process, and startup sources are unavailable on this Linux host and are recorded as unavailable.
+- If `installed_apps` is empty, grouping does not cluster files by name.
+- Threat databases and YARA are not part of this slice. A completed walk is not reported as zero threats.

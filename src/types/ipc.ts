@@ -76,12 +76,54 @@ export type ScanResultsResponse = {
   files: DetectedFileRecord[];
 };
 
+export type GroupMember = {
+  path: string;
+  role: string;
+  confidence: number;
+  sizeBytes: number;
+  volumeSerial: string | null;
+  fileIndex: string | null;
+  signalsJson: string;
+};
+
+export type ApplicationGroup = {
+  applicationId: string;
+  displayName: string;
+  primaryPath: string | null;
+  totalBytes: number;
+  configBytes: number;
+  cacheBytes: number;
+  logBytes: number;
+  confidence: number;
+  members: GroupMember[];
+};
+
+export type PossibleLink = {
+  path: string;
+  applicationId: string;
+  applicationName: string;
+  confidence: number;
+  reason: string;
+  signalsJson: string;
+};
+
+export type GroupingSnapshot = {
+  status: string;
+  applicationRecordCount: number;
+  groups: ApplicationGroup[];
+  possibleLinks: PossibleLink[];
+  unavailableSignals: string[];
+  notes: string[];
+  threshold: number;
+};
+
 export type DiskAnalysisResponse = {
   session: ScanSessionRecord;
   totalBytes: number;
   allocatedBytes: number | null;
   files: DetectedFileRecord[];
   duplicates: DuplicateGroupRecord[];
+  grouping: GroupingSnapshot | null;
   threatDetection: "notInstalled";
 };
 

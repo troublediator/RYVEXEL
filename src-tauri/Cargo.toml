@@ -14,6 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 ryvexel-db = { path = "../crates/ryvexel-db" }
+ryvexel-intel = { path = "../crates/ryvexel-intel" }
 ryvexel-paths = { path = "../crates/ryvexel-paths" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }

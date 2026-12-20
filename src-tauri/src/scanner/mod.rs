@@ -235,6 +235,13 @@ fn run_walk(
                     error_message = Some(err.message);
                 }
             }
+            if status == "completed" || status == "cancelled" {
+                if let Err(err) = persist_grouping(&app, &session_id) {
+                    status = "failed";
+                    error_code = Some(err.code);
+                    error_message = Some(err.message);
+                }
+            }
         }
         Err(err) => {
             status = "failed";
@@ -296,6 +303,13 @@ fn run_walk(
             *active = None;
         }
     }
+}
+
+fn persist_grouping(app: &AppHandle, session_id: &str) -> Result<(), AppError> {
+    let state = app.state::<AppState>();
+    let db = state.db.lock().map_err(poisoned)?;
+    crate::file_intelligence::group_session(&db, session_id)?;
+    Ok(())
 }
 
 fn persist_duplicates(

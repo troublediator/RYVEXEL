@@ -197,4 +197,104 @@ mod tests {
         assert_eq!(stored.len(), 2);
         assert!(stored.iter().all(|file| file.modified_at_fs.is_some()));
     }
+
+    #[test]
+    fn grouping_uses_install_location_and_rejects_name_only_files() {
+        use ryvexel_db::{DetectedFileInsert, FileMetadataInsert, InstalledAppInsert};
+        use ryvexel_paths::{walk_directory, WalkOptions};
+        use std::fs;
+        use std::sync::atomic::AtomicBool;
+
+        let fixture = tempdir().unwrap();
+        let install = fixture.path().join("World_of_Tanks");
+        let decoy = fixture.path().join("notes").join("World_of_Tanks");
+        fs::create_dir_all(&install).unwrap();
+        fs::create_dir_all(&decoy).unwrap();
+        fs::write(install.join("game.bin"), b"abcdef").unwrap();
+        fs::write(decoy.join("readme.txt"), b"xyz").unwrap();
+
+        let db_dir = tempdir().unwrap();
+        let db = Database::open(db_dir.path().join("ryvexel.sqlite")).unwrap();
+        db.insert_installed_app(&InstalledAppInsert {
+            source: "other".into(),
+            name: "World of Tanks".into(),
+            publisher: Some("Wargaming.net".into()),
+            version: None,
+            install_location: Some(install.to_string_lossy().into_owned()),
+            uninstall_command: None,
+            app_type: Some("game".into()),
+        })
+        .unwrap();
+
+        let session = db
+            .create_scan_session("disk", "balanced", "2026-12-21T00:00:00Z")
+            .unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut files = Vec::new();
+        let mut metadata = Vec::new();
+        walk_directory(
+            fixture.path().to_str().unwrap(),
+            &WalkOptions::default(),
+            &cancel,
+            |item| {
+                files.push(DetectedFileInsert {
+                    path: item.metadata.path.clone(),
+                    size_bytes: item.metadata.size_bytes as i64,
+                    allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
+                    sha256: None,
+                    skip_reason: item.skip_reason.clone(),
+                    analysis_status: if item.skip_reason.is_some() {
+                        "skipped".into()
+                    } else {
+                        "metadata".into()
+                    },
+                });
+                metadata.push(FileMetadataInsert {
+                    path: item.metadata.path.clone(),
+                    name: item.metadata.name.clone(),
+                    extension: item.metadata.extension.clone(),
+                    size_bytes: item.metadata.size_bytes as i64,
+                    allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
+                    created_at_fs: item.metadata.created_at_fs.clone(),
+                    modified_at_fs: item.metadata.modified_at_fs.clone(),
+                    accessed_at_fs: item.metadata.accessed_at_fs.clone(),
+                    sha256: None,
+                    volume_serial: item.metadata.identity.as_ref().map(|id| id.volume.clone()),
+                    file_index: item.metadata.identity.as_ref().map(|id| id.index.clone()),
+                    hardlink_count: item.metadata.hardlink_count.map(|value| value as i64),
+                    file_type: if item.metadata.is_symlink {
+                        "symlink".into()
+                    } else if item.metadata.is_dir {
+                        "directory".into()
+                    } else {
+                        "file".into()
+                    },
+                    analysis_status: "metadata".into(),
+                });
+            },
+            |_| {},
+        )
+        .unwrap();
+        db.insert_walk_batch(&session, &files, &metadata).unwrap();
+
+        let snapshot = crate::file_intelligence::group_session(&db, &session).unwrap();
+        assert_eq!(snapshot.groups.len(), 1);
+        assert_eq!(snapshot.groups[0].total_bytes, 6);
+        assert!(snapshot.groups[0]
+            .members
+            .iter()
+            .any(|member| member.path.ends_with("game.bin")));
+        assert!(!snapshot.groups[0]
+            .members
+            .iter()
+            .any(|member| member.path.ends_with("readme.txt")));
+        assert!(snapshot
+            .possible_links
+            .iter()
+            .any(|link| link.path.ends_with("readme.txt")));
+        assert!(snapshot
+            .unavailable_signals
+            .iter()
+            .any(|name| name == "digitalSignature"));
+    }
 }

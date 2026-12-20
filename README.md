@@ -11,7 +11,7 @@ Working name for a local-first Windows desktop application. The product specific
 
 ## What this build does not do
 
-A selected directory can be walked and stored. Drive enumeration, application inventory, monitoring, cleanup, quarantine, threat databases, YARA, Telegram advertising, donations, updates, and code signing are not implemented. The UI does not invent those results.
+A selected directory can be walked and stored. File Intelligence can group walked files against stored application records using the ten architecture signals. A name match alone does not merge files. Drive enumeration, live Windows application inventory, monitoring, cleanup, quarantine, threat databases, YARA, Telegram advertising, donations, updates, and code signing are not implemented. The UI does not invent those results.
 
 ## Linux checks
 
@@ -25,6 +25,7 @@ npm run test
 npm run build
 cargo test -p ryvexel-db
 cargo test -p ryvexel-paths
+cargo test -p ryvexel-intel
 cargo test -p ryvexel --lib
 ```
 
