@@ -1,8 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   isAppError,
   type AppError,
   type AppSettings,
+  type DiskAnalysisResponse,
+  type ProgressPayload,
+  type ScanResultsResponse,
+  type ScanSessionRecord,
   type SettingsPatch,
   type SystemOverview,
 } from "../types/ipc";
@@ -55,4 +60,48 @@ export function updateSettings(patch: SettingsPatch): Promise<AppSettings> {
 
 export function getSystemOverview(): Promise<SystemOverview> {
   return call<SystemOverview>("get_system_overview");
+}
+
+export function startScan(root: string): Promise<{ sessionId: string }> {
+  return call<{ sessionId: string }>("start_scan", { request: { root } });
+}
+
+export function startDiskAnalysis(root: string): Promise<{ sessionId: string }> {
+  return call<{ sessionId: string }>("start_disk_analysis", { request: { root } });
+}
+
+export function cancelScan(sessionId: string): Promise<void> {
+  return call<void>("cancel_scan", { request: { sessionId } });
+}
+
+export function getScanStatus(sessionId: string): Promise<ScanSessionRecord> {
+  return call<ScanSessionRecord>("get_scan_status", { request: { sessionId } });
+}
+
+export function getScanResults(sessionId: string): Promise<ScanResultsResponse> {
+  return call<ScanResultsResponse>("get_scan_results", {
+    request: { sessionId, limit: 100, offset: 0 },
+  });
+}
+
+export function getDiskAnalysis(sessionId: string): Promise<DiskAnalysisResponse> {
+  return call<DiskAnalysisResponse>("get_disk_analysis", { request: { sessionId } });
+}
+
+export function getLatestDiskAnalysis(): Promise<DiskAnalysisResponse | null> {
+  return call<DiskAnalysisResponse | null>("get_latest_disk_analysis");
+}
+
+export function getLatestScan(): Promise<ScanResultsResponse | null> {
+  return call<ScanResultsResponse | null>("get_latest_scan");
+}
+
+export async function listenProgress(
+  event: string,
+  handler: (payload: ProgressPayload) => void,
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => undefined;
+  }
+  return listen<ProgressPayload>(event, (message) => handler(message.payload));
 }

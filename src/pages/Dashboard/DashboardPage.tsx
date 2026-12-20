@@ -61,12 +61,12 @@ export function DashboardPage() {
         {METRICS.map((label) => (
           <article className="metric" key={label}>
             <div className="metric-label">{label}</div>
-            <div className="metric-value">Data is not available yet</div>
+            <div className="metric-value">{metricValue(label, overview)}</div>
           </article>
         ))}
       </div>
       <div style={{ marginTop: 16 }}>
-        <EmptyState detail="Disk analysis, application inventory, scanning, and protection status are not implemented in this Foundation build. Last scan and detection counts stay empty until a real session exists in the local database." />
+        <EmptyState detail="Drive sizes, installed applications, cleanup estimates, and protection status are still unavailable. Last scan appears only after a real directory walk is stored." />
       </div>
       {overview ? (
         <ul className="note-list">
@@ -77,4 +77,11 @@ export function DashboardPage() {
       ) : null}
     </>
   );
+}
+
+function metricValue(label: (typeof METRICS)[number], overview: SystemOverview | null): string {
+  if (label === "Last scan" && overview?.lastScan) {
+    return `${overview.lastScan.status}: ${overview.lastScan.filesChecked} checked, ${overview.lastScan.filesSkipped} skipped`;
+  }
+  return "Data is not available yet";
 }

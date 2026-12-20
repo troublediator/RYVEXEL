@@ -31,8 +31,70 @@ export type ScanSessionSummary = {
   threatsFound: number;
 };
 
+export type ScanStatus = "running" | "paused" | "completed" | "cancelled" | "failed";
+
+export type ScanSessionRecord = {
+  id: string;
+  kind: string;
+  status: ScanStatus;
+  loadMode: string;
+  startedAt: string;
+  finishedAt: string | null;
+  filesChecked: number;
+  filesSkipped: number;
+  threatsFound: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+};
+
+export type DetectedFileRecord = {
+  id: string;
+  path: string;
+  name: string;
+  sizeBytes: number;
+  allocatedBytes: number | null;
+  createdAtFs: string | null;
+  modifiedAtFs: string | null;
+  accessedAtFs: string | null;
+  sha256: string | null;
+  skipReason: string | null;
+  analysisStatus: string;
+};
+
+export type DuplicateGroupRecord = {
+  id: string;
+  sha256: string;
+  sizeBytes: number;
+  hardlinkOnly: boolean;
+  wastedBytes: number;
+  members: string[];
+};
+
+export type ScanResultsResponse = {
+  session: ScanSessionRecord;
+  totalFiles: number;
+  files: DetectedFileRecord[];
+};
+
+export type DiskAnalysisResponse = {
+  session: ScanSessionRecord;
+  totalBytes: number;
+  allocatedBytes: number | null;
+  files: DetectedFileRecord[];
+  duplicates: DuplicateGroupRecord[];
+  threatDetection: "notInstalled";
+};
+
+export type ProgressPayload = {
+  sessionId: string;
+  currentPath: string;
+  filesChecked: number;
+  filesSkipped: number;
+  status: string;
+};
+
 export type SystemOverview = {
-  dataStatus: "notCollected";
+  dataStatus: "notCollected" | "partial";
   lastScan: ScanSessionSummary | null;
   scanSessionCount: number;
   threatCount: number | null;

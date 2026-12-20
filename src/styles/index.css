@@ -267,6 +267,37 @@ a {
   cursor: default;
 }
 
+.button.secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+
+.table-wrap {
+  overflow: auto;
+  margin-top: 12px;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.data-table th,
+.data-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.path-cell {
+  max-width: 280px;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+
 .status-text {
   color: var(--text-muted);
   font-size: 13px;

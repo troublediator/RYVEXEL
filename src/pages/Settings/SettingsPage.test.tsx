@@ -27,6 +27,8 @@ vi.mock("../../services/ipc", () => ({
       hideStoreBlock: true,
     }),
   updateSettings: (patch: unknown) => updateSettings(patch),
+  getLatestDiskAnalysis: () => Promise.resolve(null),
+  getLatestScan: () => Promise.resolve(null),
 }));
 
 describe("settings", () => {

@@ -26,6 +26,28 @@ vi.mock("../services/ipc", () => ({
       hideStoreBlock: true,
     }),
   updateSettings: (patch: unknown) => Promise.resolve(patch),
+  getLatestDiskAnalysis: () => Promise.resolve(null),
+  getLatestScan: () => Promise.resolve(null),
+  startDiskAnalysis: () => Promise.resolve({ sessionId: "disk-1" }),
+  startScan: () => Promise.resolve({ sessionId: "scan-1" }),
+  cancelScan: () => Promise.resolve(),
+  getDiskAnalysis: () => Promise.resolve(null),
+  getScanResults: () => Promise.resolve(null),
+  getScanStatus: () =>
+    Promise.resolve({
+      id: "scan-1",
+      kind: "custom",
+      status: "completed",
+      loadMode: "balanced",
+      startedAt: "2026-12-21T00:00:00Z",
+      finishedAt: "2026-12-21T00:00:01Z",
+      filesChecked: 0,
+      filesSkipped: 0,
+      threatsFound: 0,
+      errorCode: null,
+      errorMessage: null,
+    }),
+  listenProgress: () => Promise.resolve(() => undefined),
 }));
 
 function renderApp(path = "/") {
@@ -58,12 +80,12 @@ describe("navigation", () => {
     );
     expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/100%/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Data is not available yet").length).toBeGreaterThan(1);
   });
 
-  it("does not render a scan action", () => {
+  it("offers a real directory walk and no fake detections", async () => {
     renderApp("/security-scanner");
-    expect(screen.queryByRole("button", { name: /scan/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Walk directory" })).toBeDisabled();
+    expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
   });
 
   it("does not render a cleanup action", () => {
