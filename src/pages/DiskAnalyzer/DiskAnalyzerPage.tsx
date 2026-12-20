@@ -1,0 +1,186 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { EmptyState } from "../../components/EmptyState";
+import { FileTable } from "../../components/FileTable";
+import { PageHeader } from "../../components/PageHeader";
+import {
+  cancelScan,
+  getDiskAnalysis,
+  getLatestDiskAnalysis,
+  getScanStatus,
+  listenProgress,
+  startDiskAnalysis,
+} from "../../services/ipc";
+import { isAppError, type AppError, type DiskAnalysisResponse } from "../../types/ipc";
+
+export function DiskAnalyzerPage() {
+  const [root, setRoot] = useState("");
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [analysis, setAnalysis] = useState<DiskAnalysisResponse | null>(null);
+  const [progressPath, setProgressPath] = useState("");
+  const [error, setError] = useState<AppError | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getLatestDiskAnalysis()
+      .then((value) => {
+        if (!cancelled && value) {
+          setAnalysis(value);
+          setSessionId(value.session.id);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled && isAppError(reason) && reason.code !== "IPC_UNAVAILABLE") {
+          setError(reason);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionId || !busy) {
+      return;
+    }
+    let unlistenProgress: (() => void) | undefined;
+    let unlistenDone: (() => void) | undefined;
+    const refresh = () => {
+      getDiskAnalysis(sessionId)
+        .then(setAnalysis)
+        .catch((reason: unknown) => {
+          if (isAppError(reason)) {
+            setError(reason);
+          }
+        });
+      getScanStatus(sessionId)
+        .then((session) => {
+          if (session.status !== "running") {
+            setBusy(false);
+          }
+        })
+        .catch(() => undefined);
+    };
+    listenProgress("disk:progress", (payload) => {
+      if (payload.sessionId === sessionId) {
+        setProgressPath(payload.currentPath);
+      }
+    }).then((fn) => {
+      unlistenProgress = fn;
+    });
+    listenProgress("disk:completed", refresh).then((fn) => {
+      unlistenDone = fn;
+    });
+    const timer = window.setInterval(refresh, 500);
+    return () => {
+      window.clearInterval(timer);
+      unlistenProgress?.();
+      unlistenDone?.();
+    };
+  }, [busy, sessionId]);
+
+  async function onAnalyze(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      const started = await startDiskAnalysis(root);
+      setSessionId(started.sessionId);
+    } catch (reason: unknown) {
+      setBusy(false);
+      setError(
+        isAppError(reason)
+          ? reason
+          : { code: "IPC_ERROR", message: "Directory analysis could not start.", details: null },
+      );
+    }
+  }
+
+  async function onCancel() {
+    if (!sessionId) {
+      return;
+    }
+    try {
+      await cancelScan(sessionId);
+    } catch (reason: unknown) {
+      if (isAppError(reason)) {
+        setError(reason);
+      }
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Disk Analyzer"
+        description="Analyze one selected directory. Drive enumeration is not implemented yet. Sizes come only from the walked files."
+      />
+      {error ? (
+        <div className="error-banner" role="alert">
+          {error.message}
+        </div>
+      ) : null}
+      <form className="panel form-grid" onSubmit={onAnalyze}>
+        <div className="field">
+          <label htmlFor="disk-root">Directory path</label>
+          <input
+            id="disk-root"
+            value={root}
+            onChange={(event) => setRoot(event.target.value)}
+            placeholder="/absolute/path"
+            autoComplete="off"
+          />
+        </div>
+        <div className="actions">
+          <button className="button" type="submit" disabled={busy || root.trim() === ""}>
+            Analyze directory
+          </button>
+          <button className="button secondary" type="button" onClick={onCancel} disabled={!busy}>
+            Cancel
+          </button>
+        </div>
+        {busy ? (
+          <p className="status-text">Walking {progressPath || root}</p>
+        ) : null}
+      </form>
+      <div style={{ marginTop: 16 }}>
+        {analysis ? (
+          <section className="panel">
+            <p>
+              Session {analysis.session.status}: {analysis.session.filesChecked} files checked,{" "}
+              {analysis.session.filesSkipped} skipped.
+            </p>
+            <p>Total size of checked files: {analysis.totalBytes} bytes.</p>
+            <p>
+              Allocated size:{" "}
+              {analysis.allocatedBytes === null
+                ? "not available for every file"
+                : `${analysis.allocatedBytes} bytes`}
+            </p>
+            <p className="muted">
+              Threat detection is not installed. This walk does not classify files as threats.
+              Application grouping is not implemented.
+            </p>
+            <FileTable files={analysis.files} />
+            <h2>Duplicates</h2>
+            {analysis.duplicates.length === 0 ? (
+              <p className="muted">No duplicate groups were found in this walk.</p>
+            ) : (
+              <ul className="note-list">
+                {analysis.duplicates.map((group) => (
+                  <li key={group.id}>
+                    {group.members.length} paths, {group.sizeBytes} bytes, wasted{" "}
+                    {group.wastedBytes} bytes
+                    {group.hardlinkOnly ? " (hard links only)" : ""}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : (
+          <EmptyState detail="Enter an absolute directory path to walk real files. No drive sizes are shown until that walk finishes." />
+        )}
+      </div>
+    </>
+  );
+}

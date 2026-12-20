@@ -1,0 +1,50 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { App } from "../../app/App";
+
+const updateSettings = vi.fn(async (patch) => patch);
+
+vi.mock("../../services/ipc", () => ({
+  getSystemOverview: () =>
+    Promise.resolve({
+      dataStatus: "notCollected",
+      lastScan: null,
+      scanSessionCount: 0,
+      threatCount: null,
+      drives: [],
+      installedAppCount: null,
+      cleanableBytes: null,
+      notes: [],
+      databaseRecoveredEmpty: false,
+    }),
+  getSettings: () =>
+    Promise.resolve({
+      loadMode: "balanced",
+      historySessionLimit: 50,
+      historyMaxAgeDays: 90,
+      hideStoreBlock: true,
+    }),
+  updateSettings: (patch: unknown) => updateSettings(patch),
+  getLatestDiskAnalysis: () => Promise.resolve(null),
+  getLatestScan: () => Promise.resolve(null),
+}));
+
+describe("settings", () => {
+  it("loads stored values and saves a change through the command client", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/settings"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const loadMode = await screen.findByLabelText("Load mode");
+    expect(loadMode).toHaveValue("balanced");
+    await user.selectOptions(loadMode, "low");
+    await user.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(updateSettings).toHaveBeenCalled();
+    expect(await screen.findByText("Settings saved to the local database.")).toBeInTheDocument();
+  });
+});

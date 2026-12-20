@@ -1,0 +1,180 @@
+use ryvexel_db::{DetectedFileRecord, DuplicateGroupRecord, ScanSessionRecord};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
+
+use crate::error::AppError;
+use crate::scanner::{cancel_task, start_directory_task};
+use crate::state::AppState;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartDirectoryRequest {
+    pub root: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRequest {
+    pub session_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResultsRequest {
+    pub session_id: String,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartTaskResponse {
+    pub session_id: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanResultsResponse {
+    pub session: ScanSessionRecord,
+    pub total_files: i64,
+    pub files: Vec<DetectedFileRecord>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskAnalysisResponse {
+    pub session: ScanSessionRecord,
+    pub total_bytes: i64,
+    pub allocated_bytes: Option<i64>,
+    pub files: Vec<DetectedFileRecord>,
+    pub duplicates: Vec<DuplicateGroupRecord>,
+    pub threat_detection: &'static str,
+}
+
+#[tauri::command]
+pub fn start_scan(app: AppHandle, request: StartDirectoryRequest) -> Result<StartTaskResponse, AppError> {
+    let session_id = start_directory_task(app, "custom", &request.root, false)?;
+    Ok(StartTaskResponse { session_id })
+}
+
+#[tauri::command]
+pub fn start_disk_analysis(
+    app: AppHandle,
+    request: StartDirectoryRequest,
+) -> Result<StartTaskResponse, AppError> {
+    let session_id = start_directory_task(app, "disk", &request.root, true)?;
+    Ok(StartTaskResponse { session_id })
+}
+
+#[tauri::command]
+pub fn cancel_scan(state: State<AppState>, request: SessionRequest) -> Result<(), AppError> {
+    cancel_task(&state, &request.session_id)
+}
+
+#[tauri::command]
+pub fn get_scan_status(
+    state: State<AppState>,
+    request: SessionRequest,
+) -> Result<ScanSessionRecord, AppError> {
+    let db = state.db.lock().map_err(|_| {
+        AppError::new("INTERNAL", "The database lock is poisoned.", None)
+    })?;
+    db.get_scan_session(&request.session_id)?
+        .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))
+}
+
+#[tauri::command]
+pub fn get_scan_results(
+    state: State<AppState>,
+    request: ScanResultsRequest,
+) -> Result<ScanResultsResponse, AppError> {
+    let limit = request.limit.unwrap_or(100).clamp(1, 500);
+    let offset = request.offset.unwrap_or(0).max(0);
+    let db = state.db.lock().map_err(|_| {
+        AppError::new("INTERNAL", "The database lock is poisoned.", None)
+    })?;
+    let session = db
+        .get_scan_session(&request.session_id)?
+        .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))?;
+    Ok(ScanResultsResponse {
+        total_files: db.detected_file_count(&request.session_id)?,
+        files: db.list_detected_files(&request.session_id, limit, offset)?,
+        session,
+    })
+}
+
+#[tauri::command]
+pub fn get_disk_analysis(
+    state: State<AppState>,
+    request: SessionRequest,
+) -> Result<DiskAnalysisResponse, AppError> {
+    let db = state.db.lock().map_err(|_| {
+        AppError::new("INTERNAL", "The database lock is poisoned.", None)
+    })?;
+    let session = db
+        .get_scan_session(&request.session_id)?
+        .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))?;
+    let (total_bytes, allocated_bytes) = db.session_size_totals(&request.session_id)?;
+    Ok(DiskAnalysisResponse {
+        files: db.list_detected_files(&request.session_id, 100, 0)?,
+        duplicates: db.list_duplicate_groups(&request.session_id)?,
+        session,
+        total_bytes,
+        allocated_bytes,
+        threat_detection: "notInstalled",
+    })
+}
+
+#[tauri::command]
+pub fn get_latest_disk_analysis(
+    state: State<AppState>,
+) -> Result<Option<DiskAnalysisResponse>, AppError> {
+    let db = state.db.lock().map_err(|_| {
+        AppError::new("INTERNAL", "The database lock is poisoned.", None)
+    })?;
+    let Some(session) = db.latest_session_of_kind("disk")? else {
+        return Ok(None);
+    };
+    let (total_bytes, allocated_bytes) = db.session_size_totals(&session.id)?;
+    Ok(Some(DiskAnalysisResponse {
+        files: db.list_detected_files(&session.id, 100, 0)?,
+        duplicates: db.list_duplicate_groups(&session.id)?,
+        session,
+        total_bytes,
+        allocated_bytes,
+        threat_detection: "notInstalled",
+    }))
+}
+
+#[tauri::command]
+pub fn get_latest_scan(state: State<AppState>) -> Result<Option<ScanResultsResponse>, AppError> {
+    let db = state.db.lock().map_err(|_| {
+        AppError::new("INTERNAL", "The database lock is poisoned.", None)
+    })?;
+    let Some(session) = db.latest_session_of_kind("custom")? else {
+        return Ok(None);
+    };
+    Ok(Some(ScanResultsResponse {
+        total_files: db.detected_file_count(&session.id)?,
+        files: db.list_detected_files(&session.id, 100, 0)?,
+        session,
+    }))
+}
+
+#[tauri::command]
+pub fn find_duplicates(
+    state: State<AppState>,
+    request: SessionRequest,
+) -> Result<Vec<DuplicateGroupRecord>, AppError> {
+    let db = state.db.lock().map_err(|_| {
+        AppError::new("INTERNAL", "The database lock is poisoned.", None)
+    })?;
+    if db.get_scan_session(&request.session_id)?.is_none() {
+        return Err(AppError::new(
+            "INVALID_ARGUMENT",
+            "Scan session was not found.",
+            None,
+        ));
+    }
+    Ok(db.list_duplicate_groups(&request.session_id)?)
+}
