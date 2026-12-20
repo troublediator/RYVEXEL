@@ -1,6 +1,7 @@
 mod error;
 mod integrity;
 mod migrate;
+mod scans;
 mod settings;
 
 use std::fs;
@@ -12,6 +13,10 @@ use time::OffsetDateTime;
 pub use error::DbError;
 pub use integrity::{check_integrity, foreign_keys_enabled};
 pub use migrate::{apply_migrations, SCHEMA_VERSION};
+pub use scans::{
+    DetectedFileInsert, DetectedFileRecord, DuplicateGroupInsert, DuplicateGroupRecord,
+    FileMetadataInsert, ScanSessionRecord,
+};
 pub use settings::{AppSettings, SettingsPatch};
 
 #[derive(Debug)]
@@ -266,7 +271,7 @@ fn write_setting(conn: &Connection, key: &str, value: &str) -> Result<(), DbErro
     Ok(())
 }
 
-fn utc_now() -> String {
+pub(crate) fn utc_now() -> String {
     OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string())
