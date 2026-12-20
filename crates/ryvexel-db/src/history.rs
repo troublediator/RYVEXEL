@@ -57,44 +57,46 @@ impl Database {
         let settings = self.get_settings()?;
         let cutoff = age_cutoff(settings.history_max_age_days);
         let tx = self.connection().unchecked_transaction()?;
+        // Keep the latest session of each kind so Disk Analyzer and Security
+        // Scanner can still load their stored rows after History applies retention.
+        let raw_prune = "
+            SELECT id FROM scan_sessions
+            WHERE status != 'running'
+              AND (
+                started_at < ?1
+                OR id NOT IN (
+                    SELECT id FROM scan_sessions
+                    WHERE started_at >= ?1
+                    ORDER BY started_at DESC
+                    LIMIT ?2
+                )
+              )
+              AND id NOT IN (
+                SELECT id FROM scan_sessions AS candidate
+                WHERE candidate.started_at = (
+                    SELECT MAX(started_at) FROM scan_sessions AS latest
+                    WHERE latest.kind = candidate.kind
+                )
+              )";
         tx.execute(
-            "DELETE FROM detected_files
-             WHERE session_id IN (
-                SELECT id FROM scan_sessions
-                WHERE status != 'running'
-                  AND (
-                    started_at < ?1
-                    OR id NOT IN (
-                        SELECT id FROM scan_sessions
-                        WHERE started_at >= ?1
-                        ORDER BY started_at DESC
-                        LIMIT ?2
-                    )
-                  )
-             )",
+            &format!("DELETE FROM detected_files WHERE session_id IN ({raw_prune})"),
             params![cutoff, settings.history_session_limit],
         )?;
         tx.execute(
-            "DELETE FROM scan_results
-             WHERE session_id IN (
-                SELECT id FROM scan_sessions
-                WHERE status != 'running'
-                  AND (
-                    started_at < ?1
-                    OR id NOT IN (
-                        SELECT id FROM scan_sessions
-                        WHERE started_at >= ?1
-                        ORDER BY started_at DESC
-                        LIMIT ?2
-                    )
-                  )
-             )",
+            &format!("DELETE FROM scan_results WHERE session_id IN ({raw_prune})"),
             params![cutoff, settings.history_session_limit],
         )?;
         tx.execute(
             "DELETE FROM scan_sessions
              WHERE status != 'running'
-               AND started_at < ?1",
+               AND started_at < ?1
+               AND id NOT IN (
+                 SELECT id FROM scan_sessions AS candidate
+                 WHERE candidate.started_at = (
+                     SELECT MAX(started_at) FROM scan_sessions AS latest
+                     WHERE latest.kind = candidate.kind
+                 )
+               )",
             params![cutoff],
         )?;
         tx.commit()?;
@@ -117,7 +119,7 @@ impl Database {
                     "History shows at most {} scan sessions and records no older than {} days.",
                     limits.session_limit, limits.max_age_days
                 ),
-                "Raw file lists for sessions outside that window are removed. Session, detection, cleanup, and quarantine rows stay until they pass the age limit.".into(),
+                "Raw file lists for sessions outside that window are removed, except the latest session of each kind. Detection, cleanup, and quarantine rows stay until they pass the age limit.".into(),
                 "This page lists only records stored in the local database.".into(),
             ],
             limits,
@@ -163,10 +165,9 @@ impl Database {
                     reasons_json, rule_source, detected_at, status, wording
              FROM threat_detections
              WHERE detected_at >= ?1
-             ORDER BY detected_at DESC
-             LIMIT ?2",
+             ORDER BY detected_at DESC",
         )?;
-        let rows = stmt.query_map(params![limits.cutoff, limits.session_limit], |row| {
+        let rows = stmt.query_map(params![limits.cutoff], |row| {
             Ok(ThreatDetectionRecord {
                 id: row.get(0)?,
                 session_id: row.get(1)?,
@@ -193,10 +194,9 @@ impl Database {
             "SELECT id, category, status, started_at, finished_at, bytes_freed, files_deleted, files_failed
              FROM cleanup_history
              WHERE started_at >= ?1
-             ORDER BY started_at DESC
-             LIMIT ?2",
+             ORDER BY started_at DESC",
         )?;
-        let rows = stmt.query_map(params![limits.cutoff, limits.session_limit], |row| {
+        let rows = stmt.query_map(params![limits.cutoff], |row| {
             Ok(CleanupHistoryRecord {
                 id: row.get(0)?,
                 category: row.get(1)?,
@@ -219,10 +219,9 @@ impl Database {
             "SELECT id, original_path, sha256, size_bytes, reason, quarantined_at, status
              FROM quarantine_items
              WHERE quarantined_at >= ?1
-             ORDER BY quarantined_at DESC
-             LIMIT ?2",
+             ORDER BY quarantined_at DESC",
         )?;
-        let rows = stmt.query_map(params![limits.cutoff, limits.session_limit], |row| {
+        let rows = stmt.query_map(params![limits.cutoff], |row| {
             Ok(QuarantineHistoryRecord {
                 id: row.get(0)?,
                 original_path: row.get(1)?,

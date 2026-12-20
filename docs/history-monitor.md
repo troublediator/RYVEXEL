@@ -4,7 +4,7 @@
 
 The History page reads scan sessions, detections, cleanup records, and quarantine records from SQLite. It applies the saved `historySessionLimit` and `historyMaxAgeDays` settings.
 
-Raw file lists for completed sessions outside that window are removed. Sessions older than the age limit are removed. The page lists only stored rows. An empty database is shown as empty history.
+Raw file lists for completed sessions outside that window are removed, except the latest session of each kind. Sessions older than the age limit are removed, except the latest session of each kind. Detection, cleanup, and quarantine rows stay until they pass the age limit. The page lists only stored rows. An empty database is shown as empty history.
 
 ## Dashboard
 
@@ -16,4 +16,4 @@ On this Linux host, the process list is read from `/proc` and labeled as this ho
 
 ## Limits
 
-This pass is verified with Linux tests. Windows APIs and a native Tauri window were not verified.
+Linux library tests cover the history queries. A later Linux native-window pass is recorded separately. Windows APIs were not verified.
