@@ -1,0 +1,38 @@
+# RYVEXEL
+
+Working name for a local-first Windows desktop application. The product specification still records the name as TBD. This repository currently contains the Phase 1 Foundation scaffold only.
+
+## What this build does
+
+- Opens a Dark Premium shell with the nine specification sections.
+- Stores settings in a local SQLite database through `rusqlite`.
+- Exposes typed Tauri commands: `get_settings`, `update_settings`, `get_system_overview`.
+- Shows empty states when data has not been collected.
+
+## What this build does not do
+
+Scanning, disk analysis, application inventory, monitoring, cleanup, quarantine, threat databases, YARA, Telegram advertising, donations, updates, and code signing are not implemented. The UI does not invent those results.
+
+## Linux checks
+
+This Foundation pass is developed on Linux. Windows 10/11, the installer, Win32, and Microsoft Defender are not verified here.
+
+```bash
+npm install
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+cargo test -p ryvexel-db
+cargo test -p ryvexel --lib
+```
+
+Desktop run, when Tauri Linux libraries are present:
+
+```bash
+npm run tauri dev
+```
+
+## Data location
+
+The SQLite file is `ryvexel.sqlite` in the application local data directory resolved by Tauri. On Windows that directory is under the user profile. The final product name and identifier are still assumptions.
