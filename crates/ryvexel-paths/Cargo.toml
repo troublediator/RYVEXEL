@@ -1,0 +1,14 @@
+[package]
+name = "ryvexel-paths"
+version = "0.1.0"
+edition = "2021"
+description = "Path checks, streamed directory walk, hashing, and duplicate grouping"
+license = "Apache-2.0"
+
+[dependencies]
+sha2 = "0.10"
+thiserror = "2"
+time = { version = "0.3", features = ["formatting"] }
+
+[dev-dependencies]
+tempfile = "3"
