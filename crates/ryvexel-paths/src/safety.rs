@@ -77,6 +77,9 @@ pub fn reject_symlink_components(path: &Path) -> Result<(), PathError> {
 pub fn path_is_within(path: &Path, root: &Path) -> bool {
     let path = normalize_for_compare(path);
     let root = normalize_for_compare(root);
+    if root == "/" {
+        return path.starts_with('/');
+    }
     path == root || path.starts_with(&(root.clone() + "/"))
 }
 
@@ -87,6 +90,12 @@ pub fn is_protected_path(path: &Path, extra_roots: &[PathBuf]) -> bool {
         .chain(extra_roots.iter().cloned())
     {
         let protected = normalize_for_compare(&root);
+        if protected == "/" {
+            if normalized == "/" {
+                return true;
+            }
+            continue;
+        }
         if normalized == protected || normalized.starts_with(&(protected + "/")) {
             return true;
         }
@@ -96,6 +105,7 @@ pub fn is_protected_path(path: &Path, extra_roots: &[PathBuf]) -> bool {
 
 fn protected_roots() -> Vec<PathBuf> {
     let mut roots = vec![
+        PathBuf::from("/"),
         PathBuf::from("/bin"),
         PathBuf::from("/sbin"),
         PathBuf::from("/usr"),
@@ -107,6 +117,10 @@ fn protected_roots() -> Vec<PathBuf> {
         PathBuf::from("/sys"),
         PathBuf::from("/dev"),
         PathBuf::from("/root"),
+        PathBuf::from("/var"),
+        PathBuf::from("/opt"),
+        PathBuf::from("/run"),
+        PathBuf::from("/srv"),
     ];
     if let Ok(windir) = std::env::var("WINDIR") {
         roots.push(PathBuf::from(windir));

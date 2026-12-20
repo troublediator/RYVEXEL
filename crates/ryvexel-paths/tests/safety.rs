@@ -28,8 +28,12 @@ fn accepts_a_real_temp_file_and_rejects_a_symlink() {
 
 #[test]
 fn protected_system_locations_are_recognized() {
+    assert!(is_protected_path(Path::new("/"), &[]));
     assert!(is_protected_path(Path::new("/etc/passwd"), &[]));
     assert!(is_protected_path(Path::new("/usr/bin/true"), &[]));
+    assert!(is_protected_path(Path::new("/var/log/syslog"), &[]));
+    assert!(is_protected_path(Path::new("/opt/vendor"), &[]));
+    assert!(is_protected_path(Path::new("/run/lock"), &[]));
     let dir = tempdir().unwrap();
     assert!(!is_protected_path(&dir.path().join("cache.tmp"), &[]));
     assert!(path_is_within(
@@ -37,4 +41,5 @@ fn protected_system_locations_are_recognized() {
         dir.path()
     ));
     assert!(!path_is_within(Path::new("/tmp/other"), dir.path()));
+    assert!(path_is_within(Path::new("/tmp/file"), Path::new("/")));
 }

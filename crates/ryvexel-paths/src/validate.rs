@@ -31,6 +31,7 @@ pub fn validate_directory_root(input: &str) -> Result<PathBuf, PathError> {
         ));
     }
 
+    crate::safety::reject_symlink_components(path)?;
     let metadata = fs::symlink_metadata(path).map_err(|err| {
         PathError::NotDirectory(format!("{} ({err})", path.display()))
     })?;

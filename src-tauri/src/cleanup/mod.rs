@@ -315,9 +315,11 @@ fn category_index(path: &Path) -> Option<usize> {
         .iter()
         .any(|part| *part == "cache" || *part == "caches");
     if has_cache
-        && BROWSER_MARKERS
-            .iter()
-            .any(|marker| lowered.contains(marker))
+        && components.iter().any(|part| {
+            BROWSER_MARKERS
+                .iter()
+                .any(|marker| path_component_is_browser(part, marker))
+        })
     {
         return Some(1);
     }
@@ -326,6 +328,12 @@ fn category_index(path: &Path) -> Option<usize> {
     }
     let _ = name;
     None
+}
+
+fn path_component_is_browser(component: &str, marker: &str) -> bool {
+    component
+        .split(['-', '.', '_'])
+        .any(|token| token == marker)
 }
 
 fn category_templates(
@@ -544,5 +552,46 @@ mod tests {
         let (_dir, db, db_path) = setup();
         assert!(preview_cleanup(&db, &db_path, "/tmp/../etc").is_err());
         assert!(preview_cleanup(&db, &db_path, "/etc").is_err());
+        assert!(preview_cleanup(&db, &db_path, "/var").is_err());
+    }
+
+    #[test]
+    fn parent_symlink_into_protected_location_is_rejected() {
+        let fixture = tempfile::tempdir().unwrap();
+        let alias = fixture.path().join("alias");
+        std::os::unix::fs::symlink("/etc", &alias).unwrap();
+        let db_path = fixture.path().join("appdata").join("ryvexel.sqlite");
+        std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
+        let db = Database::open(&db_path).unwrap();
+        let db_path = db_path.to_string_lossy().into_owned();
+        let protected_child = std::fs::read_dir("/etc")
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .find(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name())
+            .expect("this host has a directory under /etc");
+        let target = alias.join(protected_child);
+        assert!(preview_cleanup(&db, &db_path, target.to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn browser_marker_does_not_match_a_substring() {
+        let (dir, db, db_path) = setup();
+        let root = dir.path().join("knowledge");
+        std::fs::create_dir_all(root.join("cache")).unwrap();
+        std::fs::write(root.join("cache").join("item.bin"), b"abcd").unwrap();
+        let preview = preview_cleanup(&db, &db_path, root.to_str().unwrap()).unwrap();
+        let browser = preview
+            .categories
+            .iter()
+            .find(|category| category.id == "browser_cache")
+            .unwrap();
+        let application = preview
+            .categories
+            .iter()
+            .find(|category| category.id == "application_cache")
+            .unwrap();
+        assert_eq!(browser.file_count, 0);
+        assert_eq!(application.file_count, 1);
     }
 }

@@ -158,42 +158,50 @@ export function QuarantinePage() {
                       Isolation is not complete. The original file is still present.
                     </p>
                   ) : null}
-                  {item.status === "quarantined" ? (
+                  {item.status === "quarantined" || item.status === "integrity_failed" ? (
                     <div className="actions" style={{ marginTop: 8, flexWrap: "wrap" }}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={confirmRestore[item.id] === true}
-                          onChange={(event) =>
-                            setConfirmRestore((current) => ({
-                              ...current,
-                              [item.id]: event.target.checked,
-                            }))
-                          }
-                        />{" "}
-                        I confirm restore
-                      </label>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={confirmOverwrite[item.id] === true}
-                          onChange={(event) =>
-                            setConfirmOverwrite((current) => ({
-                              ...current,
-                              [item.id]: event.target.checked,
-                            }))
-                          }
-                        />{" "}
-                        I confirm overwrite if the original path is occupied
-                      </label>
-                      <button
-                        className="button secondary"
-                        type="button"
-                        disabled={confirmRestore[item.id] !== true}
-                        onClick={() => onRestore(item)}
-                      >
-                        Restore
-                      </button>
+                      {item.status === "quarantined" ? (
+                        <>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={confirmRestore[item.id] === true}
+                              onChange={(event) =>
+                                setConfirmRestore((current) => ({
+                                  ...current,
+                                  [item.id]: event.target.checked,
+                                }))
+                              }
+                            />{" "}
+                            I confirm restore
+                          </label>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={confirmOverwrite[item.id] === true}
+                              onChange={(event) =>
+                                setConfirmOverwrite((current) => ({
+                                  ...current,
+                                  [item.id]: event.target.checked,
+                                }))
+                              }
+                            />{" "}
+                            I confirm overwrite if the original path is occupied
+                          </label>
+                          <button
+                            className="button secondary"
+                            type="button"
+                            disabled={confirmRestore[item.id] !== true}
+                            onClick={() => onRestore(item)}
+                          >
+                            Restore
+                          </button>
+                        </>
+                      ) : (
+                        <p className="muted">
+                          Restore is blocked because the stored copy no longer matches the recorded hash.
+                        </p>
+                      )}
                       <label>
                         <input
                           type="checkbox"
