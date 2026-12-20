@@ -1,0 +1,6 @@
+{
+  "source": "local-indicator-database",
+  "label": "No approved indicator database is installed. This file ships empty on purpose.",
+  "installed": false,
+  "indicators": []
+}
