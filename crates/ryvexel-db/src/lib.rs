@@ -1,5 +1,6 @@
 mod error;
 mod groups;
+mod history;
 mod integrity;
 mod migrate;
 mod quarantine;
@@ -14,6 +15,9 @@ use rusqlite::{params, Connection};
 use time::OffsetDateTime;
 
 pub use error::DbError;
+pub use history::{
+    CleanupHistoryRecord, HistoryLimits, HistorySnapshot, QuarantineHistoryRecord,
+};
 pub use groups::{
     AppFileGroupInsert, AppFileGroupMemberInsert, AppFileGroupMemberRecord, AppFileGroupRecord,
     InstalledAppInsert, InstalledAppRecord, SessionGroupFile,

@@ -15,7 +15,8 @@ vi.mock("../services/ipc", () => ({
       drives: [],
       installedAppCount: null,
       cleanableBytes: null,
-      notes: ["Drive sizes are not collected in this Foundation build."],
+      loadLabel: null,
+      notes: ["Dashboard values come from stored scans or from this host. No security percentage is calculated."],
       databaseRecoveredEmpty: false,
     }),
   getSettings: () =>
@@ -55,6 +56,42 @@ vi.mock("../services/ipc", () => ({
       notes: ["A file is copied and hashed before the original is removed."],
     }),
   getCleanupCategories: () => Promise.resolve([]),
+  getHistory: () =>
+    Promise.resolve({
+      limits: { sessionLimit: 50, maxAgeDays: 90, cutoff: "2026-09-22T00:00:00Z" },
+      sessions: [],
+      detections: [],
+      cleanups: [],
+      quarantines: [],
+      notes: ["This page lists only records stored in the local database."],
+    }),
+  getSystemMonitor: () =>
+    Promise.resolve({
+      hostLabel: "This host (Linux)",
+      processSource: "available",
+      processes: [],
+      startup: {
+        available: false,
+        status: "Startup items stay unavailable until they are read with documented Windows APIs.",
+        rows: [],
+      },
+      services: {
+        available: false,
+        status: "Services stay unavailable until they are read with documented Windows APIs.",
+        rows: [],
+      },
+      scheduledTasks: {
+        available: false,
+        status: "Scheduled tasks stay unavailable until they are read with documented Windows APIs.",
+        rows: [],
+      },
+      network: {
+        available: false,
+        status: "Network activity stay unavailable until it is read with documented Windows APIs.",
+        rows: [],
+      },
+      notes: ["This page does not stop processes and does not change startup items."],
+    }),
 }));
 
 function renderApp(path = "/") {
@@ -114,6 +151,23 @@ describe("navigation", () => {
     );
     expect(screen.getByRole("button", { name: "Quarantine file" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Restore" })).not.toBeInTheDocument();
+  });
+
+  it("does not invent history rows or a security percentage", async () => {
+    renderApp("/history");
+    expect(
+      await screen.findByText(
+        /no scan, detection, cleanup, or quarantine records/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/100%/)).not.toBeInTheDocument();
+  });
+
+  it("labels host processes and does not offer process stop", async () => {
+    renderApp("/system-monitor");
+    expect(await screen.findByText(/This host \(Linux\)/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /kill|end process|stop process/i })).not.toBeInTheDocument();
   });
 
   it("does not invent application groups before a real walk", async () => {

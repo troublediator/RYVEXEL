@@ -182,8 +182,73 @@ export type SystemOverview = {
   drives: Array<{ name: string; totalBytes: number; freeBytes: number }>;
   installedAppCount: number | null;
   cleanableBytes: number | null;
+  loadLabel: string | null;
   notes: string[];
   databaseRecoveredEmpty: boolean;
+};
+
+export type HistoryLimits = {
+  sessionLimit: number;
+  maxAgeDays: number;
+  cutoff: string;
+};
+
+export type CleanupHistoryRecord = {
+  id: string;
+  category: string;
+  status: string;
+  startedAt: string;
+  finishedAt: string | null;
+  bytesFreed: number | null;
+  filesDeleted: number | null;
+  filesFailed: number | null;
+};
+
+export type QuarantineHistoryRecord = {
+  id: string;
+  originalPath: string;
+  sha256: string;
+  sizeBytes: number;
+  reason: string;
+  quarantinedAt: string;
+  status: string;
+};
+
+export type HistorySnapshot = {
+  limits: HistoryLimits;
+  sessions: ScanSessionRecord[];
+  detections: ThreatDetectionRecord[];
+  cleanups: CleanupHistoryRecord[];
+  quarantines: QuarantineHistoryRecord[];
+  notes: string[];
+};
+
+export type UnavailableSource = {
+  available: boolean;
+  status: string;
+  rows: string[];
+};
+
+export type ProcessRecord = {
+  pid: number;
+  name: string;
+  parentPid: number | null;
+  memoryBytes: number | null;
+  executablePath: string | null;
+  cpuPercent: number | null;
+  publisher: string | null;
+  signature: string | null;
+};
+
+export type SystemMonitorSnapshot = {
+  hostLabel: string;
+  processSource: string;
+  processes: ProcessRecord[];
+  startup: UnavailableSource;
+  services: UnavailableSource;
+  scheduledTasks: UnavailableSource;
+  network: UnavailableSource;
+  notes: string[];
 };
 
 export type QuarantineItem = {

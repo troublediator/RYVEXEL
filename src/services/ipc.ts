@@ -8,12 +8,14 @@ import {
   type CleanupPreview,
   type CleanupResult,
   type DiskAnalysisResponse,
+  type HistorySnapshot,
   type ProgressPayload,
   type QuarantineItem,
   type QuarantineList,
   type ScanResultsResponse,
   type ScanSessionRecord,
   type SettingsPatch,
+  type SystemMonitorSnapshot,
   type SystemOverview,
 } from "../types/ipc";
 
@@ -65,6 +67,14 @@ export function updateSettings(patch: SettingsPatch): Promise<AppSettings> {
 
 export function getSystemOverview(): Promise<SystemOverview> {
   return call<SystemOverview>("get_system_overview");
+}
+
+export function getHistory(): Promise<HistorySnapshot> {
+  return call<HistorySnapshot>("get_history");
+}
+
+export function getSystemMonitor(): Promise<SystemMonitorSnapshot> {
+  return call<SystemMonitorSnapshot>("get_system_monitor");
 }
 
 export function startScan(root: string): Promise<{ sessionId: string }> {

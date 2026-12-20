@@ -1,1 +1,195 @@
-//! Reserved for Phase 5. Process and service snapshots are not collected here.
+//! Process snapshot for this host. Windows sources stay unavailable until
+//! documented Windows APIs are used. This module does not stop processes or
+//! change startup items.
+
+use serde::Serialize;
+
+use crate::error::AppError;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessRecord {
+    pub pid: i32,
+    pub name: String,
+    pub parent_pid: Option<i32>,
+    pub memory_bytes: Option<i64>,
+    pub executable_path: Option<String>,
+    pub cpu_percent: Option<f64>,
+    pub publisher: Option<String>,
+    pub signature: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnavailableSource {
+    pub available: bool,
+    pub status: String,
+    pub rows: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMonitorSnapshot {
+    pub host_label: String,
+    pub process_source: String,
+    pub processes: Vec<ProcessRecord>,
+    pub startup: UnavailableSource,
+    pub services: UnavailableSource,
+    pub scheduled_tasks: UnavailableSource,
+    pub network: UnavailableSource,
+    pub notes: Vec<String>,
+}
+
+pub fn snapshot() -> Result<SystemMonitorSnapshot, AppError> {
+    #[cfg(target_os = "linux")]
+    let (processes, process_source) = (linux_processes()?, "available");
+    #[cfg(not(target_os = "linux"))]
+    let (processes, process_source) = (Vec::new(), "unavailable");
+
+    Ok(SystemMonitorSnapshot {
+        host_label: host_label(),
+        process_source: process_source.into(),
+        processes,
+        startup: unavailable(
+            "Startup items stay unavailable until they are read with documented Windows APIs.",
+        ),
+        services: unavailable(
+            "Services stay unavailable until they are read with documented Windows APIs.",
+        ),
+        scheduled_tasks: unavailable(
+            "Scheduled tasks stay unavailable until they are read with documented Windows APIs.",
+        ),
+        network: unavailable(
+            "Network activity stays unavailable until it is read with documented Windows APIs.",
+        ),
+        notes: vec![
+            "Process rows, when shown, come from this host and are not a Windows process list.".into(),
+            "This page does not stop processes and does not change startup items.".into(),
+            "CPU, publisher, and signature are left empty when they were not collected.".into(),
+        ],
+    })
+}
+
+fn unavailable(status: &str) -> UnavailableSource {
+    UnavailableSource {
+        available: false,
+        status: status.into(),
+        rows: Vec::new(),
+    }
+}
+
+fn host_label() -> String {
+    if cfg!(target_os = "linux") {
+        "This host (Linux)".into()
+    } else if cfg!(target_os = "windows") {
+        "This host (Windows)".into()
+    } else {
+        "This host".into()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_processes() -> Result<Vec<ProcessRecord>, AppError> {
+    let mut processes = Vec::new();
+    let entries = std::fs::read_dir("/proc").map_err(|err| {
+        AppError::new(
+            "PATH_IO_ERROR",
+            "Process information could not be read from this host.",
+            Some(err.to_string()),
+        )
+    })?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Ok(pid) = name.parse::<i32>() else {
+            continue;
+        };
+        if let Some(record) = read_linux_process(pid) {
+            processes.push(record);
+        }
+    }
+    processes.sort_by(|left, right| left.pid.cmp(&right.pid));
+    Ok(processes)
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_process(pid: i32) -> Option<ProcessRecord> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let name = parse_stat_name(&stat)?;
+    let parent_pid = parse_stat_parent(&stat);
+    let memory_bytes = std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .and_then(|status| parse_vm_rss(&status));
+    let executable_path = std::fs::read_link(format!("/proc/{pid}/exe"))
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned());
+    Some(ProcessRecord {
+        pid,
+        name,
+        parent_pid,
+        memory_bytes,
+        executable_path,
+        cpu_percent: None,
+        publisher: None,
+        signature: None,
+    })
+}
+
+fn parse_stat_name(stat: &str) -> Option<String> {
+    let start = stat.find('(')?;
+    let end = stat.rfind(')')?;
+    if end <= start {
+        return None;
+    }
+    Some(stat[start + 1..end].to_string())
+}
+
+fn parse_stat_parent(stat: &str) -> Option<i32> {
+    let end = stat.rfind(')')?;
+    let rest = stat.get(end + 2..)?;
+    let mut fields = rest.split_whitespace();
+    let _state = fields.next()?;
+    fields.next()?.parse().ok()
+}
+
+fn parse_vm_rss(status: &str) -> Option<i64> {
+    for line in status.lines() {
+        let Some(rest) = line.strip_prefix("VmRSS:") else {
+            continue;
+        };
+        let kib = rest.split_whitespace().next()?.parse::<i64>().ok()?;
+        return Some(kib.saturating_mul(1024));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linux_process_list_includes_this_process_and_leaves_windows_sources_empty() {
+        let snapshot = snapshot().unwrap();
+        assert_eq!(snapshot.host_label, "This host (Linux)");
+        assert_eq!(snapshot.process_source, "available");
+        let pid = std::process::id() as i32;
+        assert!(snapshot.processes.iter().any(|process| process.pid == pid));
+        assert!(!snapshot.startup.available);
+        assert!(snapshot.startup.rows.is_empty());
+        assert!(!snapshot.services.available);
+        assert!(snapshot.services.rows.is_empty());
+        assert!(!snapshot.scheduled_tasks.available);
+        assert!(snapshot.scheduled_tasks.rows.is_empty());
+        assert!(!snapshot.network.available);
+        assert!(snapshot.network.rows.is_empty());
+    }
+
+    #[test]
+    fn process_stat_parser_reads_name_and_parent() {
+        let stat = "42 (name with space) S 7 1 1 0";
+        assert_eq!(parse_stat_name(stat).as_deref(), Some("name with space"));
+        assert_eq!(parse_stat_parent(stat), Some(7));
+    }
+}

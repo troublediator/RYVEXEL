@@ -72,6 +72,8 @@ pub fn run() {
             commands::quarantine::get_cleanup_categories,
             commands::quarantine::preview_cleanup_directory,
             commands::quarantine::execute_cleanup_preview,
+            commands::history::get_history,
+            commands::history::get_system_monitor,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RYVEXEL");
@@ -88,12 +90,19 @@ mod tests {
     fn overview_does_not_invent_drive_sizes_or_threats() {
         let db = Database::open_in_memory().unwrap();
         let overview = build_overview(&db, false).unwrap();
-        assert_eq!(overview.data_status, "notCollected");
-        assert!(overview.drives.is_empty());
         assert!(overview.threat_count.is_none());
         assert!(overview.installed_app_count.is_none());
         assert!(overview.cleanable_bytes.is_none());
         assert!(overview.last_scan.is_none());
+        assert!(overview
+            .notes
+            .iter()
+            .all(|note| !note.contains('%') && !note.to_ascii_lowercase().contains("100")));
+        for drive in &overview.drives {
+            assert!(drive.name.contains("This host"));
+            assert!(drive.total_bytes > 0);
+            assert!(drive.free_bytes <= drive.total_bytes);
+        }
     }
 
     #[test]

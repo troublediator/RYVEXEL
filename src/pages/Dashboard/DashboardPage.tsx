@@ -50,7 +50,7 @@ export function DashboardPage() {
     <>
       <PageHeader
         title="Dashboard"
-        description="This page shows only values collected by the local backend. Foundation does not invent security scores, disk sizes, or threats."
+        description="This page shows only values from stored scans or from this machine. It does not invent a security percentage."
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -66,7 +66,7 @@ export function DashboardPage() {
         ))}
       </div>
       <div style={{ marginTop: 16 }}>
-        <EmptyState detail="Drive sizes, installed applications, cleanup estimates, and protection status are still unavailable. Last scan appears only after a real directory walk is stored." />
+        <EmptyState detail="Protection status, installed applications, and cleanable space stay unavailable until those collections exist. No security percentage is shown." />
       </div>
       {overview ? (
         <ul className="note-list">
@@ -80,8 +80,30 @@ export function DashboardPage() {
 }
 
 function metricValue(label: (typeof METRICS)[number], overview: SystemOverview | null): string {
-  if (label === "Last scan" && overview?.lastScan) {
+  if (!overview) {
+    return "Data is not available yet";
+  }
+  if (label === "Computer status") {
+    return overview.dataStatus === "partial"
+      ? "Partial data from stored scans or this machine"
+      : "Data is not available yet";
+  }
+  if (label === "Protection status") {
+    return "Data is not available yet";
+  }
+  if (label === "Last scan" && overview.lastScan) {
     return `${overview.lastScan.status}: ${overview.lastScan.filesChecked} checked, ${overview.lastScan.filesSkipped} skipped`;
+  }
+  if (label === "Open detections" && overview.threatCount !== null) {
+    return `${overview.threatCount} stored findings`;
+  }
+  if (label === "Disk space" && overview.drives.length > 0) {
+    return overview.drives
+      .map((drive) => `${drive.name}: ${drive.freeBytes} free of ${drive.totalBytes} bytes`)
+      .join("; ");
+  }
+  if (label === "System load" && overview.loadLabel) {
+    return overview.loadLabel;
   }
   return "Data is not available yet";
 }

@@ -1,3 +1,4 @@
+pub mod history;
 pub mod overview;
 pub mod quarantine;
 pub mod scan;
