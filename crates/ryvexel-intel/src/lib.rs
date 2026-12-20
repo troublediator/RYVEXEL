@@ -8,6 +8,4 @@ pub use group::{
     group_files, ApplicationGroup, FileObservation, GroupMember, GroupingInput, GroupingResult,
     PeMetadata, PossibleLink,
 };
-pub use signals::{
-    ApplicationSeed, SignalAvailability, SignalId, GROUP_THRESHOLD, SIGNAL_WEIGHTS,
-};
+pub use signals::{ApplicationSeed, SignalAvailability, SignalId, GROUP_THRESHOLD, SIGNAL_WEIGHTS};

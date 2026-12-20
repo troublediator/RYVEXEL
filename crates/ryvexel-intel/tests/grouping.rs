@@ -58,7 +58,11 @@ fn file(path: &str, size: u64) -> FileObservation {
     }
 }
 
-fn group(seeds: Vec<ApplicationSeed>, files: Vec<FileObservation>, availability: SignalAvailability) -> ryvexel_intel::GroupingResult {
+fn group(
+    seeds: Vec<ApplicationSeed>,
+    files: Vec<FileObservation>,
+    availability: SignalAvailability,
+) -> ryvexel_intel::GroupingResult {
     group_files(&GroupingInput {
         applications: seeds,
         files,
@@ -147,7 +151,10 @@ fn uninstall_install_location_groups_files_inside_it() {
 
 #[test]
 fn two_independent_signals_can_include_a_config_outside_install_dir() {
-    let mut config = file("/users/me/AppData/Wargaming.net/World_of_Tanks/prefs.ini", 24);
+    let mut config = file(
+        "/users/me/AppData/Wargaming.net/World_of_Tanks/prefs.ini",
+        24,
+    );
     config.config_text = Some("install=C:\\Games\\World_of_Tanks\n".into());
     let mut seed = wot_seed("C:\\Games\\World_of_Tanks");
     seed.known_directories.clear();
@@ -217,8 +224,7 @@ fn pe_metadata_and_publisher_below_or_at_rule_are_evaluated() {
 #[test]
 fn internal_identifier_is_strong_when_specific() {
     let mut config = file("/var/data/settings.xml", 18);
-    config.config_text =
-        Some("package={A1B2C3D4-E5F6-7890-ABCD-EF1234567890}".into());
+    config.config_text = Some("package={A1B2C3D4-E5F6-7890-ABCD-EF1234567890}".into());
     let mut seed = wot_seed("/games/World_of_Tanks");
     seed.install_location = None;
     seed.known_directories.clear();
@@ -329,10 +335,7 @@ fn empty_application_records_do_not_cluster_by_name() {
         platform_availability(false),
     );
     assert!(result.groups.is_empty());
-    assert!(result
-        .notes
-        .iter()
-        .any(|note| note.contains("name alone")));
+    assert!(result.notes.iter().any(|note| note.contains("name alone")));
 }
 
 #[test]

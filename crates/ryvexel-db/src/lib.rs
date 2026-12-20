@@ -1,4 +1,5 @@
 mod error;
+mod groups;
 mod integrity;
 mod migrate;
 mod scans;
@@ -11,6 +12,10 @@ use rusqlite::{params, Connection};
 use time::OffsetDateTime;
 
 pub use error::DbError;
+pub use groups::{
+    AppFileGroupInsert, AppFileGroupMemberInsert, AppFileGroupMemberRecord, AppFileGroupRecord,
+    InstalledAppInsert, InstalledAppRecord, SessionGroupFile,
+};
 pub use integrity::{check_integrity, foreign_keys_enabled};
 pub use migrate::{apply_migrations, SCHEMA_VERSION};
 pub use scans::{
@@ -136,7 +141,11 @@ impl Database {
         )?;
         self.write_setting_if_absent(
             "hide_store_block",
-            if defaults.hide_store_block { "true" } else { "false" },
+            if defaults.hide_store_block {
+                "true"
+            } else {
+                "false"
+            },
         )?;
         Ok(())
     }
@@ -154,11 +163,15 @@ impl Database {
         let history_session_limit = self
             .read_setting("history_session_limit")?
             .parse::<i64>()
-            .map_err(|_| DbError::InvalidSettings("stored history_session_limit is not an integer".into()))?;
+            .map_err(|_| {
+                DbError::InvalidSettings("stored history_session_limit is not an integer".into())
+            })?;
         let history_max_age_days = self
             .read_setting("history_max_age_days")?
             .parse::<i64>()
-            .map_err(|_| DbError::InvalidSettings("stored history_max_age_days is not an integer".into()))?;
+            .map_err(|_| {
+                DbError::InvalidSettings("stored history_max_age_days is not an integer".into())
+            })?;
         let hide_store_block = match self.read_setting("hide_store_block")?.as_str() {
             "true" => true,
             "false" => false,
@@ -196,7 +209,11 @@ impl Database {
         write_setting(
             &tx,
             "hide_store_block",
-            if next.hide_store_block { "true" } else { "false" },
+            if next.hide_store_block {
+                "true"
+            } else {
+                "false"
+            },
         )?;
         tx.commit()?;
         Ok(next)

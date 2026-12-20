@@ -103,9 +103,7 @@ pub fn classify_role(path: &str, name: &str) -> &'static str {
     if is_config_name(name) {
         return "config";
     }
-    if lower_name.ends_with(".log")
-        || normalized.contains("/logs/")
-        || normalized.contains("/log/")
+    if lower_name.ends_with(".log") || normalized.contains("/logs/") || normalized.contains("/log/")
     {
         return "log";
     }

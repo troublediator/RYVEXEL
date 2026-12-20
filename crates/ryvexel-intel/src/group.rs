@@ -123,7 +123,8 @@ pub fn group_files(input: &GroupingInput) -> GroupingResult {
                     Some((_, current)) => {
                         score.confidence > current.confidence
                             || (score.confidence == current.confidence
-                                && install_specificity(seed) > install_specificity(&seeds[best.as_ref().unwrap().0]))
+                                && install_specificity(seed)
+                                    > install_specificity(&seeds[best.as_ref().unwrap().0]))
                     }
                     None => true,
                 };
@@ -137,7 +138,8 @@ pub fn group_files(input: &GroupingInput) -> GroupingResult {
                     application_name: seed.name.clone(),
                     confidence: score.confidence,
                     reason: score.reason.clone(),
-                    signals_json: serde_json::to_string(&score.report).unwrap_or_else(|_| "{}".into()),
+                    signals_json: serde_json::to_string(&score.report)
+                        .unwrap_or_else(|_| "{}".into()),
                 });
             }
         }
@@ -185,12 +187,9 @@ pub fn group_files(input: &GroupingInput) -> GroupingResult {
     }
 
     possible_links.retain(|link| {
-        !groups.iter().any(|group| {
-            group
-                .members
-                .iter()
-                .any(|member| member.path == link.path)
-        })
+        !groups
+            .iter()
+            .any(|group| group.members.iter().any(|member| member.path == link.path))
     });
 
     GroupingResult {
@@ -550,9 +549,10 @@ fn contradiction(
     all_seeds: &[ApplicationSeed],
 ) -> Option<String> {
     if file.signature_verified == Some(true) {
-        if let (Some(file_publisher), Some(seed_publisher)) =
-            (file.signature_publisher.as_deref(), seed.publisher.as_deref())
-        {
+        if let (Some(file_publisher), Some(seed_publisher)) = (
+            file.signature_publisher.as_deref(),
+            seed.publisher.as_deref(),
+        ) {
             if !names_match(file_publisher, seed_publisher) {
                 return Some(
                     "verified signature publisher differs from the application publisher".into(),
@@ -587,7 +587,11 @@ fn contradiction(
     None
 }
 
-fn has_strong_signal(file: &FileObservation, seed: &ApplicationSeed, fired: &[FiredSignal]) -> bool {
+fn has_strong_signal(
+    file: &FileObservation,
+    seed: &ApplicationSeed,
+    fired: &[FiredSignal],
+) -> bool {
     let ids: Vec<u8> = fired.iter().map(|signal| signal.id).collect();
     if ids.contains(&SignalId::UninstallRegistry.number())
         || ids.contains(&SignalId::InternalIdentifiers.number())
