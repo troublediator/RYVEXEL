@@ -7,8 +7,8 @@ use std::thread;
 use std::time::Duration;
 
 use ryvexel_paths::{
-    find_duplicates, sha256_file, validate_directory_root, walk_directory, DuplicateCandidate,
-    WalkOptions,
+    find_duplicates, sha256_file, validate_directory_root, walk_directory,
+    walk_directory_controlled, DuplicateCandidate, WalkOptions,
 };
 use tempfile::tempdir;
 
@@ -120,6 +120,71 @@ fn inaccessible_directory_increments_skip_count() {
 
     assert_eq!(summary.files_checked, 1);
     assert!(summary.files_skipped >= 1);
+}
+
+#[test]
+fn pause_checkpoint_resumes_without_repeating_or_skipping_files() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    fs::create_dir(root.join("nested")).unwrap();
+    for index in 0..12 {
+        write_file(&root.join(format!("f{index}.txt")), b"payload");
+        write_file(&root.join("nested").join(format!("n{index}.txt")), b"nested");
+    }
+
+    let cancel = AtomicBool::new(false);
+    let pause = AtomicBool::new(false);
+    let mut first_paths = Vec::new();
+    let paused = walk_directory_controlled(
+        root.to_str().unwrap(),
+        &WalkOptions {
+            progress_interval: Duration::from_millis(1),
+            max_depth: None,
+        },
+        &cancel,
+        &pause,
+        None,
+        |item| {
+            if item.skip_reason.is_none() {
+                first_paths.push(item.metadata.path.clone());
+            }
+            if first_paths.len() == 5 {
+                pause.store(true, Ordering::Relaxed);
+            }
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(paused.paused);
+    assert!(!paused.cancelled);
+    let checkpoint = paused.checkpoint.expect("checkpoint");
+    assert!(paused.files_checked < 24);
+
+    pause.store(false, Ordering::Relaxed);
+    let mut resumed_paths = Vec::new();
+    let finished = walk_directory_controlled(
+        root.to_str().unwrap(),
+        &WalkOptions::default(),
+        &cancel,
+        &pause,
+        Some(checkpoint),
+        |item| {
+            if item.skip_reason.is_none() {
+                resumed_paths.push(item.metadata.path.clone());
+            }
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(!finished.paused);
+    assert!(!finished.cancelled);
+    assert_eq!(finished.files_checked, 24);
+
+    let mut combined = first_paths;
+    combined.extend(resumed_paths);
+    combined.sort();
+    combined.dedup();
+    assert_eq!(combined.len(), 24);
 }
 
 #[test]

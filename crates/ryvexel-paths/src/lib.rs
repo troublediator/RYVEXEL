@@ -15,4 +15,7 @@ pub use safety::{
     validate_existing_file,
 };
 pub use validate::validate_directory_root;
-pub use walk::{walk_directory, WalkItem, WalkOptions, WalkProgress, WalkSummary};
+pub use walk::{
+    walk_directory, walk_directory_controlled, PendingDirectory, WalkCheckpoint, WalkItem,
+    WalkOptions, WalkProgress, WalkSummary,
+};

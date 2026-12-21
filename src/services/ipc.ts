@@ -108,6 +108,14 @@ export function cancelScan(sessionId: string): Promise<void> {
   return call<void>("cancel_scan", { request: { sessionId } });
 }
 
+export function pauseScan(sessionId: string): Promise<void> {
+  return call<void>("pause_scan", { request: { sessionId } });
+}
+
+export function resumeScan(sessionId: string): Promise<void> {
+  return call<void>("resume_scan", { request: { sessionId } });
+}
+
 export function getScanStatus(sessionId: string): Promise<ScanSessionRecord> {
   return call<ScanSessionRecord>("get_scan_status", { request: { sessionId } });
 }

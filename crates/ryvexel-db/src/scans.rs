@@ -115,6 +115,59 @@ impl Database {
         Ok(())
     }
 
+    pub fn save_paused_checkpoint(
+        &self,
+        session_id: &str,
+        checkpoint_json: &str,
+        files_checked: i64,
+        files_skipped: i64,
+    ) -> Result<(), DbError> {
+        self.connection().execute(
+            "UPDATE scan_sessions
+             SET status = 'paused', finished_at = NULL, checkpoint_json = ?2,
+                 files_checked = ?3, files_skipped = ?4, error_code = NULL, error_message = NULL
+             WHERE id = ?1",
+            params![session_id, checkpoint_json, files_checked, files_skipped],
+        )?;
+        Ok(())
+    }
+
+    pub fn scan_checkpoint(&self, session_id: &str) -> Result<Option<String>, DbError> {
+        let value = self
+            .connection()
+            .query_row(
+                "SELECT checkpoint_json FROM scan_sessions WHERE id = ?1",
+                params![session_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(value)
+    }
+
+    pub fn mark_scan_running(&self, session_id: &str) -> Result<(), DbError> {
+        self.connection().execute(
+            "UPDATE scan_sessions SET status = 'running', finished_at = NULL WHERE id = ?1 AND status = 'paused'",
+            params![session_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn paused_scan_session(&self) -> Result<Option<ScanSessionRecord>, DbError> {
+        let id: Option<String> = self
+            .connection()
+            .query_row(
+                "SELECT id FROM scan_sessions WHERE status = 'paused' ORDER BY started_at DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.get_scan_session(&id),
+            None => Ok(None),
+        }
+    }
+
     pub fn finish_scan_session(
         &self,
         session_id: &str,

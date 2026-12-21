@@ -8,6 +8,8 @@ import {
   getScanResults,
   getScanStatus,
   listenProgress,
+  pauseScan,
+  resumeScan,
   startScan,
 } from "../../services/ipc";
 import {
@@ -23,6 +25,7 @@ export function SecurityScannerPage() {
   const [progressPath, setProgressPath] = useState("");
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -31,6 +34,7 @@ export function SecurityScannerPage() {
         if (!cancelled && value) {
           setResults(value);
           setSessionId(value.session.id);
+          setPaused(value.session.status === "paused");
         }
       })
       .catch((reason: unknown) => {
@@ -53,6 +57,7 @@ export function SecurityScannerPage() {
         .then((session) => {
           if (session.status !== "running") {
             setBusy(false);
+            setPaused(session.status === "paused");
           }
         })
         .catch(() => undefined);
@@ -73,12 +78,17 @@ export function SecurityScannerPage() {
     listenProgress("scan:cancelled", refresh).then((fn) => {
       stopCancel = fn;
     });
+    let stopPause: (() => void) | undefined;
+    listenProgress("scan:paused", refresh).then((fn) => {
+      stopPause = fn;
+    });
     const timer = window.setInterval(refresh, 500);
     return () => {
       window.clearInterval(timer);
       stopProgress?.();
       stopDone?.();
       stopCancel?.();
+      stopPause?.();
     };
   }, [busy, sessionId]);
 
@@ -89,6 +99,7 @@ export function SecurityScannerPage() {
     try {
       const started = await startScan(root);
       setSessionId(started.sessionId);
+      setPaused(false);
     } catch (reason: unknown) {
       setBusy(false);
       setError(
@@ -129,12 +140,44 @@ export function SecurityScannerPage() {
             className="button secondary"
             type="button"
             disabled={!busy || !sessionId}
+            onClick={() => sessionId && pauseScan(sessionId)}
+          >
+            Pause
+          </button>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={!paused || !sessionId}
+            onClick={() => {
+              if (!sessionId) {
+                return;
+              }
+              setPaused(false);
+              setBusy(true);
+              resumeScan(sessionId).catch((reason: unknown) => {
+                setBusy(false);
+                setPaused(true);
+                if (isAppError(reason)) {
+                  setError(reason);
+                }
+              });
+            }}
+          >
+            Resume
+          </button>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={(!busy && !paused) || !sessionId}
             onClick={() => sessionId && cancelScan(sessionId)}
           >
             Cancel
           </button>
         </div>
         {busy ? <p className="status-text">Scanning {progressPath || root}</p> : null}
+        {paused ? (
+          <p className="status-text">Scan paused. A checkpoint was saved, and Resume continues from that checkpoint.</p>
+        ) : null}
       </form>
       <div style={{ marginTop: 16 }}>
         {results ? (

@@ -61,7 +61,7 @@ impl Database {
         // Scanner can still load their stored rows after History applies retention.
         let raw_prune = "
             SELECT id FROM scan_sessions
-            WHERE status != 'running'
+            WHERE status NOT IN ('running', 'paused')
               AND (
                 started_at < ?1
                 OR id NOT IN (
@@ -88,7 +88,7 @@ impl Database {
         )?;
         tx.execute(
             "DELETE FROM scan_sessions
-             WHERE status != 'running'
+             WHERE status NOT IN ('running', 'paused')
                AND started_at < ?1
                AND id NOT IN (
                  SELECT id FROM scan_sessions AS candidate

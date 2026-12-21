@@ -9,6 +9,8 @@ import {
   getScanStatus,
   listenProgress,
   listMountedFilesystems,
+  pauseScan,
+  resumeScan,
   startDiskAnalysis,
 } from "../../services/ipc";
 import {
@@ -25,6 +27,7 @@ export function DiskAnalyzerPage() {
   const [progressPath, setProgressPath] = useState("");
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [mounts, setMounts] = useState<MountedFilesystemList | null>(null);
 
   useEffect(() => {
@@ -52,6 +55,7 @@ export function DiskAnalyzerPage() {
         if (!cancelled && value) {
           setAnalysis(value);
           setSessionId(value.session.id);
+          setPaused(value.session.status === "paused");
         }
       })
       .catch((reason: unknown) => {
@@ -82,6 +86,7 @@ export function DiskAnalyzerPage() {
         .then((session) => {
           if (session.status !== "running") {
             setBusy(false);
+            setPaused(session.status === "paused");
           }
         })
         .catch(() => undefined);
@@ -96,11 +101,16 @@ export function DiskAnalyzerPage() {
     listenProgress("disk:completed", refresh).then((fn) => {
       unlistenDone = fn;
     });
+    let unlistenPaused: (() => void) | undefined;
+    listenProgress("scan:paused", refresh).then((fn) => {
+      unlistenPaused = fn;
+    });
     const timer = window.setInterval(refresh, 500);
     return () => {
       window.clearInterval(timer);
       unlistenProgress?.();
       unlistenDone?.();
+      unlistenPaused?.();
     };
   }, [busy, sessionId]);
 
@@ -111,6 +121,7 @@ export function DiskAnalyzerPage() {
     try {
       const started = await startDiskAnalysis(root);
       setSessionId(started.sessionId);
+      setPaused(false);
     } catch (reason: unknown) {
       setBusy(false);
       setError(
@@ -193,12 +204,44 @@ export function DiskAnalyzerPage() {
           <button className="button" type="submit" disabled={busy || root.trim() === ""}>
             Analyze directory
           </button>
-          <button className="button secondary" type="button" onClick={onCancel} disabled={!busy}>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={!busy || !sessionId}
+            onClick={() => sessionId && pauseScan(sessionId)}
+          >
+            Pause
+          </button>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={!paused || !sessionId}
+            onClick={() => {
+              if (!sessionId) {
+                return;
+              }
+              setPaused(false);
+              setBusy(true);
+              resumeScan(sessionId).catch((reason: unknown) => {
+                setBusy(false);
+                setPaused(true);
+                if (isAppError(reason)) {
+                  setError(reason);
+                }
+              });
+            }}
+          >
+            Resume
+          </button>
+          <button className="button secondary" type="button" onClick={onCancel} disabled={!busy && !paused}>
             Cancel
           </button>
         </div>
         {busy ? (
           <p className="status-text">Walking {progressPath || root}</p>
+        ) : null}
+        {paused ? (
+          <p className="status-text">Scan paused. A checkpoint was saved, and Resume continues from that checkpoint.</p>
         ) : null}
       </form>
       <div style={{ marginTop: 16 }}>

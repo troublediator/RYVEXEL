@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use ryvexel_db::{DetectedFileInsert, DuplicateGroupInsert, FileMetadataInsert};
 use ryvexel_paths::{
-    find_duplicates, validate_directory_root, walk_directory, DuplicateCandidate, WalkOptions,
+    find_duplicates, validate_directory_root, walk_directory_controlled, DuplicateCandidate,
+    FileIdentity, WalkCheckpoint, WalkOptions,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::error::AppError;
@@ -53,6 +54,13 @@ pub fn start_directory_task(
 
     let load_mode = {
         let db = state.db.lock().map_err(poisoned)?;
+        if db.paused_scan_session()?.is_some() {
+            return Err(AppError::new(
+                "SCAN_PAUSED",
+                "A paused directory scan must be resumed or cancelled before another scan starts.",
+                None,
+            ));
+        }
         db.get_settings()?.load_mode
     };
     let session_id = {
@@ -61,11 +69,13 @@ pub fn start_directory_task(
     };
 
     let cancel = Arc::new(AtomicBool::new(false));
+    let pause = Arc::new(AtomicBool::new(false));
     {
         let mut active = state.active_task.lock().map_err(poisoned)?;
         *active = Some(ActiveTask {
             session_id: session_id.clone(),
             cancel: Arc::clone(&cancel),
+            pause: Arc::clone(&pause),
         });
     }
 
@@ -92,6 +102,11 @@ pub fn start_directory_task(
             worker_kind,
             compute_duplicates,
             cancel,
+            pause,
+            None,
+            Vec::new(),
+            0,
+            0,
         );
     });
 
@@ -110,12 +125,132 @@ pub fn cancel_task(state: &AppState, session_id: &str) -> Result<(), AppError> {
             "The requested session is not the running task.",
             None,
         )),
+        None => {
+            drop(active);
+            let db = state.db.lock().map_err(poisoned)?;
+            let session = db
+                .get_scan_session(session_id)?
+                .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))?;
+            if session.status != "paused" {
+                return Err(AppError::new(
+                    "INVALID_ARGUMENT",
+                    "No directory task is running.",
+                    None,
+                ));
+            }
+            db.finish_scan_session(
+                session_id,
+                "cancelled",
+                &utc_now(),
+                session.files_checked,
+                session.files_skipped,
+                None,
+                None,
+            )?;
+            Ok(())
+        }
+    }
+}
+
+pub fn pause_task(state: &AppState, session_id: &str) -> Result<(), AppError> {
+    let active = state.active_task.lock().map_err(poisoned)?;
+    match active.as_ref() {
+        Some(task) if task.session_id == session_id => {
+            task.pause.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+        Some(_) => Err(AppError::new(
+            "INVALID_ARGUMENT",
+            "The requested session is not the running task.",
+            None,
+        )),
         None => Err(AppError::new(
             "INVALID_ARGUMENT",
             "No directory task is running.",
             None,
         )),
     }
+}
+
+pub fn resume_directory_task(app: AppHandle, session_id: &str) -> Result<(), AppError> {
+    let state = app.state::<AppState>();
+    {
+        let active = state.active_task.lock().map_err(poisoned)?;
+        if active.is_some() {
+            return Err(AppError::new(
+                "TASK_ALREADY_RUNNING",
+                "Another directory task is already running.",
+                None,
+            ));
+        }
+    }
+    let checkpoint = {
+        let db = state.db.lock().map_err(poisoned)?;
+        let session = db.get_scan_session(session_id)?.ok_or_else(|| {
+            AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None)
+        })?;
+        if session.status != "paused" {
+            return Err(AppError::new(
+                "INVALID_ARGUMENT",
+                "Only a paused directory scan can be resumed.",
+                None,
+            ));
+        }
+        let raw = db.scan_checkpoint(session_id)?.ok_or_else(|| {
+            AppError::new(
+                "CHECKPOINT_MISSING",
+                "The paused scan has no saved checkpoint.",
+                None,
+            )
+        })?;
+        let checkpoint: ScanCheckpoint = serde_json::from_str(&raw).map_err(|err| {
+            AppError::new(
+                "CHECKPOINT_INVALID",
+                "The saved scan checkpoint could not be read.",
+                Some(err.to_string()),
+            )
+        })?;
+        db.mark_scan_running(session_id)?;
+        checkpoint
+    };
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    let pause = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = state.active_task.lock().map_err(poisoned)?;
+        *active = Some(ActiveTask {
+            session_id: session_id.to_string(),
+            cancel: Arc::clone(&cancel),
+            pause: Arc::clone(&pause),
+        });
+    }
+    let resumed = ProgressPayload {
+        session_id: session_id.to_string(),
+        current_path: checkpoint.root.clone(),
+        files_checked: checkpoint.walk.files_checked,
+        files_skipped: checkpoint.walk.files_skipped,
+        status: "running".into(),
+    };
+    let _ = app.emit(events::SCAN_RESUMED, &resumed);
+
+    let worker_app = app.clone();
+    let worker_session = session_id.to_string();
+    std::thread::spawn(move || {
+        run_walk(
+            worker_app,
+            worker_session,
+            checkpoint.root.clone(),
+            checkpoint.kind.clone(),
+            checkpoint.compute_duplicates,
+            cancel,
+            pause,
+            Some(checkpoint.walk.clone()),
+            checkpoint.candidates.iter().map(stored_candidate).collect(),
+            checkpoint.walk.files_checked as i64,
+            checkpoint.walk.files_skipped as i64,
+        );
+    });
+    Ok(())
 }
 
 fn run_walk(
@@ -125,20 +260,24 @@ fn run_walk(
     kind: String,
     compute_duplicates: bool,
     cancel: Arc<AtomicBool>,
+    pause: Arc<AtomicBool>,
+    resume: Option<WalkCheckpoint>,
+    mut candidates: Vec<DuplicateCandidate>,
+    mut files_checked: i64,
+    mut files_skipped: i64,
 ) {
     let mut pending_files = Vec::new();
     let mut pending_meta = Vec::new();
-    let mut files_checked = 0_i64;
-    let mut files_skipped = 0_i64;
-    let mut candidates = Vec::new();
 
-    let walk_result = walk_directory(
+    let walk_result = walk_directory_controlled(
         &root,
         &WalkOptions {
             max_depth: None,
             progress_interval: Duration::from_millis(250),
         },
         &cancel,
+        &pause,
+        resume,
         |item| {
             let skipped = item.skip_reason.is_some();
             if skipped {
@@ -228,6 +367,52 @@ fn run_walk(
             files_skipped = summary.files_skipped as i64;
             if summary.cancelled {
                 status = "cancelled";
+            } else if summary.paused {
+                status = "paused";
+                let checkpoint = ScanCheckpoint {
+                    root: root.clone(),
+                    kind: kind.clone(),
+                    compute_duplicates,
+                    walk: summary.checkpoint.clone().unwrap_or(WalkCheckpoint {
+                        stack: Vec::new(),
+                        visited_dirs: Vec::new(),
+                        pending_dir: None,
+                        files_checked: summary.files_checked,
+                        files_skipped: summary.files_skipped,
+                        directories_seen: summary.directories_seen,
+                    }),
+                    candidates: candidates.iter().map(StoredCandidate::from_candidate).collect(),
+                };
+                match serde_json::to_string(&checkpoint) {
+                    Ok(raw) => {
+                        if let Ok(db) = app.state::<AppState>().db.lock() {
+                            if db
+                                .save_paused_checkpoint(
+                                    &session_id,
+                                    &raw,
+                                    files_checked,
+                                    files_skipped,
+                                )
+                                .is_err()
+                            {
+                                status = "failed";
+                                error_code = Some("CHECKPOINT_SAVE_FAILED".into());
+                                error_message = Some(
+                                    "The scan paused, but the checkpoint could not be saved.".into(),
+                                );
+                            }
+                        } else {
+                            status = "failed";
+                            error_code = Some("INTERNAL".into());
+                            error_message = Some("The database lock is poisoned.".into());
+                        }
+                    }
+                    Err(err) => {
+                        status = "failed";
+                        error_code = Some("CHECKPOINT_SAVE_FAILED".into());
+                        error_message = Some(err.to_string());
+                    }
+                }
             } else if compute_duplicates {
                 if let Err(err) = persist_duplicates(&app, &session_id, &candidates, &cancel) {
                     status = "failed";
@@ -258,15 +443,17 @@ fn run_walk(
     }
 
     if let Ok(db) = app.state::<AppState>().db.lock() {
-        let _ = db.finish_scan_session(
-            &session_id,
-            status,
-            &utc_now(),
-            files_checked,
-            files_skipped,
-            error_code.as_deref(),
-            error_message.as_deref(),
-        );
+        if status != "paused" {
+            let _ = db.finish_scan_session(
+                &session_id,
+                status,
+                &utc_now(),
+                files_checked,
+                files_skipped,
+                error_code.as_deref(),
+                error_message.as_deref(),
+            );
+        }
         if let Ok((total_bytes, allocated_bytes)) = db.session_size_totals(&session_id) {
             let summary = serde_json::json!({
                 "root": root,
@@ -288,6 +475,9 @@ fn run_walk(
         status: status.into(),
     };
     match status {
+        "paused" => {
+            let _ = app.emit(events::SCAN_PAUSED, &payload);
+        }
         "cancelled" => {
             let _ = app.emit(events::SCAN_CANCELLED, &payload);
         }
@@ -368,6 +558,56 @@ fn flush_batch(
     files.clear();
     metadata.clear();
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScanCheckpoint {
+    root: String,
+    kind: String,
+    compute_duplicates: bool,
+    walk: WalkCheckpoint,
+    candidates: Vec<StoredCandidate>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCandidate {
+    path: String,
+    size_bytes: u64,
+    volume: Option<String>,
+    index: Option<String>,
+}
+
+impl StoredCandidate {
+    fn from_candidate(candidate: &DuplicateCandidate) -> Self {
+        Self {
+            path: candidate.path.clone(),
+            size_bytes: candidate.size_bytes,
+            volume: candidate
+                .identity
+                .as_ref()
+                .map(|identity| identity.volume.clone()),
+            index: candidate
+                .identity
+                .as_ref()
+                .map(|identity| identity.index.clone()),
+        }
+    }
+}
+
+fn stored_candidate(candidate: &StoredCandidate) -> DuplicateCandidate {
+    DuplicateCandidate {
+        path: candidate.path.clone(),
+        size_bytes: candidate.size_bytes,
+        identity: match (&candidate.volume, &candidate.index) {
+            (Some(volume), Some(index)) => Some(FileIdentity {
+                volume: volume.clone(),
+                index: index.clone(),
+            }),
+            _ => None,
+        },
+    }
 }
 
 fn path_error(err: ryvexel_paths::PathError) -> AppError {

@@ -6,6 +6,7 @@ use ryvexel_db::{Database, OpenOutcome};
 pub struct ActiveTask {
     pub session_id: String,
     pub cancel: Arc<AtomicBool>,
+    pub pause: Arc<AtomicBool>,
 }
 
 pub struct AppState {

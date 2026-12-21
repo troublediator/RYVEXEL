@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use crate::error::AppError;
-use crate::scanner::{cancel_task, start_directory_task};
+use crate::scanner::{cancel_task, pause_task, resume_directory_task, start_directory_task};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -77,6 +77,16 @@ pub fn start_disk_analysis(
 #[tauri::command]
 pub fn cancel_scan(state: State<AppState>, request: SessionRequest) -> Result<(), AppError> {
     cancel_task(&state, &request.session_id)
+}
+
+#[tauri::command]
+pub fn pause_scan(state: State<AppState>, request: SessionRequest) -> Result<(), AppError> {
+    pause_task(&state, &request.session_id)
+}
+
+#[tauri::command]
+pub fn resume_scan(app: tauri::AppHandle, request: SessionRequest) -> Result<(), AppError> {
+    resume_directory_task(app, &request.session_id)
 }
 
 #[tauri::command]

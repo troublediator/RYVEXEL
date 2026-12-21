@@ -15,7 +15,7 @@ A selected directory can be walked and stored. File Intelligence can group walke
 
 ## Linux checks
 
-This Foundation pass is developed on Linux. Windows 10/11, the installer, Win32, and Microsoft Defender are not verified here.
+This repository is developed on Linux. Windows 10/11, the installer, Win32, and Microsoft Defender are not verified on that Linux machine.
 
 ```bash
 npm install
@@ -30,11 +30,39 @@ cargo test -p ryvexel-detect
 cargo test -p ryvexel --lib
 ```
 
-Desktop run, when Tauri Linux libraries are present:
+Desktop run on Linux, when the Tauri Linux libraries from the Tauri prerequisites are present:
 
 ```bash
+sudo apt update
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 npm run tauri dev
 ```
+
+## Windows build
+
+These steps follow the documented Tauri Windows prerequisites. They are instructions only. A Windows build or run was not performed on the Linux machine used for this repository.
+
+1. Install Microsoft C++ Build Tools and select Desktop development with C++.
+2. Install the Microsoft Edge WebView2 Runtime if it is not already present. Windows 10 version 1803 and later usually already include it.
+3. Install Rust with the MSVC toolchain, for example `rustup default stable-x86_64-pc-windows-msvc`.
+4. Install Node.js LTS.
+5. From the repository root:
+
+```powershell
+npm install
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+cargo test
+npm run tauri build
+```
+
+`.github/workflows/windows.yml` runs those npm checks and `cargo test` on `windows-latest`. A workflow result is known only after GitHub reports it.
+
+## Directory scan pause
+
+Security Scanner and Disk Analyzer can pause a running directory walk. Pause saves a checkpoint in the scan session, including the remaining directories and the entries not yet read. Resume continues from that checkpoint. Pause is refused when no checkpoint can be saved. A paused scan must be resumed or cancelled before another directory scan starts.
 
 ## Data location
 

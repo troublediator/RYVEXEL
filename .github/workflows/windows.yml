@@ -1,0 +1,63 @@
+name: windows
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install documented Tauri Windows prerequisites
+        shell: pwsh
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vcTools = $null
+          if (Test-Path $vswhere) {
+            $vcTools = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          }
+          if (-not $vcTools) {
+            Write-Host "Microsoft C++ Build Tools were not found. Installing the Visual Studio Build Tools workload Desktop development with C++."
+            choco install visualstudio2022buildtools --yes --no-progress --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet --wait"
+          } else {
+            Write-Host "Microsoft C++ Build Tools are present at $vcTools"
+          }
+          $webview = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
+          if (-not $webview) {
+            Write-Host "WebView2 Runtime was not found. Installing the Evergreen Bootstrapper."
+            $installer = Join-Path $env:TEMP "MicrosoftEdgeWebview2Setup.exe"
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $installer
+            Start-Process -FilePath $installer -ArgumentList "/silent","/install" -Wait
+          } else {
+            Write-Host "WebView2 Runtime is present."
+          }
+
+      - name: npm ci
+        run: npm ci
+
+      - name: npm typecheck
+        run: npm run typecheck
+
+      - name: npm lint
+        run: npm run lint
+
+      - name: npm test
+        run: npm run test
+
+      - name: npm build
+        run: npm run build
+
+      - name: cargo test
+        run: cargo test

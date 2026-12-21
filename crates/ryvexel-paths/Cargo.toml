@@ -6,6 +6,7 @@ description = "Path checks, streamed directory walk, hashing, and duplicate grou
 license = "Apache-2.0"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting"] }

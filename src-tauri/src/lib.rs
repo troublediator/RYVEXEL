@@ -60,6 +60,8 @@ pub fn run() {
             commands::scan::start_scan,
             commands::scan::start_disk_analysis,
             commands::scan::cancel_scan,
+            commands::scan::pause_scan,
+            commands::scan::resume_scan,
             commands::scan::get_scan_status,
             commands::scan::get_scan_results,
             commands::scan::get_disk_analysis,
