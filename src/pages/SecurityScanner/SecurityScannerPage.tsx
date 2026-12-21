@@ -109,11 +109,11 @@ export function SecurityScannerPage() {
 
   async function beginScan(start: () => Promise<{ sessionId: string }>) {
     setError(null);
-    setBusy(true);
     try {
       const started = await start();
       setSessionId(started.sessionId);
       setPaused(false);
+      setBusy(true);
     } catch (reason: unknown) {
       setBusy(false);
       setError(

@@ -222,6 +222,15 @@ mod tests {
         let stored = db.list_detected_files(&session, 10, 0).unwrap();
         assert_eq!(stored.len(), 2);
         assert!(stored.iter().all(|file| file.modified_at_fs.is_some()));
+        let folders = db.disk_folder_totals(&session, 10).unwrap();
+        assert_eq!(folders.len(), 2);
+        assert_eq!(folders[0].size_bytes, 6);
+        assert!(folders[0].path.ends_with("sub"));
+        assert_eq!(folders[1].size_bytes, 4);
+        let types = db.disk_type_totals(&session).unwrap();
+        assert_eq!(types.len(), 1);
+        assert_eq!(types[0].extension, "txt");
+        assert_eq!(types[0].size_bytes, 10);
     }
 
     #[test]

@@ -67,6 +67,22 @@ pub struct DetectedFileRecord {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DiskFolderTotal {
+    pub path: String,
+    pub file_count: i64,
+    pub size_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskTypeTotal {
+    pub extension: String,
+    pub file_count: i64,
+    pub size_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DuplicateGroupRecord {
     pub id: String,
     pub sha256: String,
@@ -372,6 +388,71 @@ impl Database {
         Ok((size, allocated))
     }
 
+    pub fn disk_folder_totals(
+        &self,
+        session_id: &str,
+        limit: i64,
+    ) -> Result<Vec<DiskFolderTotal>, DbError> {
+        let files = self.checked_file_sizes(session_id)?;
+        let mut totals: std::collections::BTreeMap<String, (i64, i64)> =
+            std::collections::BTreeMap::new();
+        for (path, size_bytes) in files {
+            let folder = parent_directory(&path);
+            let entry = totals.entry(folder).or_insert((0, 0));
+            entry.0 += 1;
+            entry.1 += size_bytes;
+        }
+        let mut rows: Vec<DiskFolderTotal> = totals
+            .into_iter()
+            .map(|(path, (file_count, size_bytes))| DiskFolderTotal {
+                path,
+                file_count,
+                size_bytes,
+            })
+            .collect();
+        rows.sort_by(|left, right| {
+            right
+                .size_bytes
+                .cmp(&left.size_bytes)
+                .then_with(|| left.path.cmp(&right.path))
+        });
+        rows.truncate(limit.max(0) as usize);
+        Ok(rows)
+    }
+
+    pub fn disk_type_totals(&self, session_id: &str) -> Result<Vec<DiskTypeTotal>, DbError> {
+        let mut stmt = self.connection().prepare(
+            "SELECT COALESCE(NULLIF(m.extension, ''), ''), COUNT(*), COALESCE(SUM(d.size_bytes), 0)
+             FROM detected_files d
+             LEFT JOIN file_metadata m ON m.path = d.path
+             WHERE d.session_id = ?1 AND d.skip_reason IS NULL
+             GROUP BY 1
+             ORDER BY 3 DESC, 1 ASC",
+        )?;
+        let rows = stmt.query_map(params![session_id], |row| {
+            let extension: String = row.get(0)?;
+            Ok(DiskTypeTotal {
+                extension: if extension.is_empty() {
+                    "(no extension)".into()
+                } else {
+                    extension
+                },
+                file_count: row.get(1)?,
+                size_bytes: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    fn checked_file_sizes(&self, session_id: &str) -> Result<Vec<(String, i64)>, DbError> {
+        let mut stmt = self.connection().prepare(
+            "SELECT path, size_bytes FROM detected_files
+             WHERE session_id = ?1 AND skip_reason IS NULL",
+        )?;
+        let rows = stmt.query_map(params![session_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     pub fn replace_duplicate_groups(
         &self,
         session_id: &str,
@@ -480,5 +561,14 @@ impl Database {
             Some(id) => self.get_scan_session(&id),
             None => Ok(None),
         }
+    }
+}
+
+fn parent_directory(path: &str) -> String {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    match trimmed.rfind(['/', '\\']) {
+        Some(0) => trimmed[..1].to_string(),
+        Some(index) => trimmed[..index].to_string(),
+        None => trimmed.to_string(),
     }
 }

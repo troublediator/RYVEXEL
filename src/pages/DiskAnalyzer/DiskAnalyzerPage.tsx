@@ -16,9 +16,12 @@ import {
 import {
   isAppError,
   type AppError,
+  type DetectedFileRecord,
   type DiskAnalysisResponse,
   type MountedFilesystemList,
 } from "../../types/ipc";
+
+type FileSort = "size" | "modified" | "name";
 
 export function DiskAnalyzerPage() {
   const [root, setRoot] = useState("");
@@ -29,6 +32,8 @@ export function DiskAnalyzerPage() {
   const [busy, setBusy] = useState(false);
   const [paused, setPaused] = useState(false);
   const [mounts, setMounts] = useState<MountedFilesystemList | null>(null);
+  const [fileQuery, setFileQuery] = useState("");
+  const [fileSort, setFileSort] = useState<FileSort>("size");
 
   useEffect(() => {
     let cancelled = false;
@@ -117,11 +122,11 @@ export function DiskAnalyzerPage() {
   async function onAnalyze(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    setBusy(true);
     try {
       const started = await startDiskAnalysis(root);
       setSessionId(started.sessionId);
       setPaused(false);
+      setBusy(true);
     } catch (reason: unknown) {
       setBusy(false);
       setError(
@@ -179,7 +184,7 @@ export function DiskAnalyzerPage() {
                     >
                       Use {item.mountPath}
                     </button>{" "}
-                    {item.filesystem}: {item.freeBytes} free of {item.totalBytes} bytes
+                    {item.filesystem}: {item.totalBytes - item.freeBytes} used, {item.freeBytes} free of {item.totalBytes} bytes
                   </li>
                 ))}
               </ul>
@@ -261,7 +266,65 @@ export function DiskAnalyzerPage() {
             <p className="muted">
               The local detector is present. This directory walk does not classify files as threats. Security Scanner stores detection results separately. An empty indicator database is not a clean-machine result.
             </p>
-            <FileTable files={analysis.files} />
+            <h2>Largest folders</h2>
+            <p className="muted">
+              Folder sizes add the stored size of each checked path in that folder. A hard link is counted at each stored path. Skipped paths are omitted.
+            </p>
+            {analysis.largestFolders.length === 0 ? (
+              <p className="muted">No checked files are stored for this walk.</p>
+            ) : (
+              <ul className="note-list">
+                {analysis.largestFolders.map((folder) => (
+                  <li key={folder.path}>
+                    {folder.path}: {folder.fileCount} files, {folder.sizeBytes} bytes
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h2>Size by extension</h2>
+            {analysis.typeTotals.length === 0 ? (
+              <p className="muted">No checked files are stored for this walk.</p>
+            ) : (
+              <ul className="note-list">
+                {analysis.typeTotals.map((item) => (
+                  <li key={item.extension}>
+                    {item.extension}: {item.fileCount} files, {item.sizeBytes} bytes
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h2>Largest files</h2>
+            <p className="muted">
+              The table lists {analysis.listedFileCount} of {analysis.storedFileCount} stored paths, largest first. Search and sort apply to those listed paths.
+            </p>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="disk-file-search">Search listed files</label>
+                <input
+                  id="disk-file-search"
+                  value={fileQuery}
+                  onChange={(event) => setFileQuery(event.target.value)}
+                  autoComplete="off"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="disk-file-sort">Sort listed files</label>
+                <select
+                  id="disk-file-sort"
+                  value={fileSort}
+                  onChange={(event) => setFileSort(event.target.value as FileSort)}
+                >
+                  <option value="size">Size</option>
+                  <option value="modified">Modified time</option>
+                  <option value="name">Name</option>
+                </select>
+              </div>
+            </div>
+            {visibleFiles(analysis.files, fileQuery, fileSort).length === 0 && analysis.files.length > 0 ? (
+              <p className="muted">No listed files matched the current search.</p>
+            ) : (
+              <FileTable files={visibleFiles(analysis.files, fileQuery, fileSort)} />
+            )}
             <h2>Application groups</h2>
             <GroupingResults grouping={analysis.grouping} />
             <h2>Duplicates</h2>
@@ -285,6 +348,26 @@ export function DiskAnalyzerPage() {
       </div>
     </>
   );
+}
+
+function visibleFiles(files: DetectedFileRecord[], query: string, sort: FileSort): DetectedFileRecord[] {
+  const needle = query.trim().toLowerCase();
+  const filtered = needle
+    ? files.filter(
+        (file) =>
+          file.name.toLowerCase().includes(needle) || file.path.toLowerCase().includes(needle),
+      )
+    : files.slice();
+  filtered.sort((left, right) => {
+    if (sort === "name") {
+      return left.name.localeCompare(right.name) || left.path.localeCompare(right.path);
+    }
+    if (sort === "modified") {
+      return (right.modifiedAtFs ?? "").localeCompare(left.modifiedAtFs ?? "") || left.path.localeCompare(right.path);
+    }
+    return right.sizeBytes - left.sizeBytes || left.path.localeCompare(right.path);
+  });
+  return filtered;
 }
 
 function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["grouping"] }) {

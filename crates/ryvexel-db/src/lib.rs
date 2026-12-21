@@ -26,8 +26,8 @@ pub use integrity::{check_integrity, foreign_keys_enabled};
 pub use migrate::{apply_migrations, SCHEMA_VERSION};
 pub use quarantine::{QuarantineInsert, QuarantineItemRecord};
 pub use scans::{
-    DetectedFileInsert, DetectedFileRecord, DuplicateGroupInsert, DuplicateGroupRecord,
-    FileMetadataInsert, ScanSessionRecord,
+    DetectedFileInsert, DetectedFileRecord, DiskFolderTotal, DiskTypeTotal, DuplicateGroupInsert,
+    DuplicateGroupRecord, FileMetadataInsert, ScanSessionRecord,
 };
 pub use settings::{AppSettings, SettingsPatch};
 pub use threats::{SessionAnalysisFile, ThreatDetectionInsert, ThreatDetectionRecord};

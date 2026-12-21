@@ -1,4 +1,6 @@
-use ryvexel_db::{DetectedFileRecord, DuplicateGroupRecord, ScanSessionRecord};
+use ryvexel_db::{
+    DetectedFileRecord, DiskFolderTotal, DiskTypeTotal, DuplicateGroupRecord, ScanSessionRecord,
+};
 
 use crate::file_intelligence::{load_snapshot, GroupingSnapshot};
 use crate::threat_detection::{load_snapshot as load_threat_snapshot, ThreatScanSnapshot};
@@ -60,6 +62,10 @@ pub struct DiskAnalysisResponse {
     pub total_bytes: i64,
     pub allocated_bytes: Option<i64>,
     pub files: Vec<DetectedFileRecord>,
+    pub listed_file_count: i64,
+    pub stored_file_count: i64,
+    pub largest_folders: Vec<DiskFolderTotal>,
+    pub type_totals: Vec<DiskTypeTotal>,
     pub duplicates: Vec<DuplicateGroupRecord>,
     pub grouping: Option<GroupingSnapshot>,
     pub threat_detection: &'static str,
@@ -161,11 +167,23 @@ pub fn get_disk_analysis(
     let session = db
         .get_scan_session(&request.session_id)?
         .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))?;
-    let (total_bytes, allocated_bytes) = db.session_size_totals(&request.session_id)?;
+    disk_analysis_response(&db, session)
+}
+
+fn disk_analysis_response(
+    db: &ryvexel_db::Database,
+    session: ScanSessionRecord,
+) -> Result<DiskAnalysisResponse, AppError> {
+    let (total_bytes, allocated_bytes) = db.session_size_totals(&session.id)?;
+    let files = db.list_detected_files(&session.id, 100, 0)?;
     Ok(DiskAnalysisResponse {
-        files: db.list_detected_files(&request.session_id, 100, 0)?,
-        duplicates: db.list_duplicate_groups(&request.session_id)?,
-        grouping: load_snapshot(&db, &request.session_id)?,
+        listed_file_count: files.len() as i64,
+        stored_file_count: db.detected_file_count(&session.id)?,
+        largest_folders: db.disk_folder_totals(&session.id, 20)?,
+        type_totals: db.disk_type_totals(&session.id)?,
+        duplicates: db.list_duplicate_groups(&session.id)?,
+        grouping: load_snapshot(db, &session.id)?,
+        files,
         session,
         total_bytes,
         allocated_bytes,
@@ -184,16 +202,7 @@ pub fn get_latest_disk_analysis(
     let Some(session) = db.latest_session_of_kind("disk")? else {
         return Ok(None);
     };
-    let (total_bytes, allocated_bytes) = db.session_size_totals(&session.id)?;
-    Ok(Some(DiskAnalysisResponse {
-        files: db.list_detected_files(&session.id, 100, 0)?,
-        duplicates: db.list_duplicate_groups(&session.id)?,
-        grouping: load_snapshot(&db, &session.id)?,
-        session,
-        total_bytes,
-        allocated_bytes,
-        threat_detection: "notRun",
-    }))
+    Ok(Some(disk_analysis_response(&db, session)?))
 }
 
 #[tauri::command]

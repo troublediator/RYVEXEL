@@ -15,4 +15,5 @@ This slice walks one user-entered absolute directory and then groups walked file
 - If `installed_apps` is empty, grouping does not cluster files by name.
 - Disk analysis still does not classify files as threats. Security Scanner stores detection results separately. The local detector is present.
 - A completed walk is not reported as zero threats.
-- On this Linux host, Disk Analyzer lists mounted filesystems read from `/proc/self/mountinfo` and `statvfs`. Kernel pseudo filesystems are omitted. Windows drive letters are not invented. Windows drive enumeration was not verified.
+- On this Linux host, Disk Analyzer lists mounted filesystems read from `/proc/self/mountinfo` and `statvfs`. Used space is total minus free. Kernel pseudo filesystems are omitted. Windows drive letters are not invented. Windows drive enumeration was not verified.
+- After a walk, Disk Analyzer lists the largest parent folders and the size of each stored extension from the checked files in that session. The file table lists up to 100 stored paths, largest first. Search and sort on that table apply to those listed paths. Folder sizes add each checked path. A hard link is counted at each stored path.

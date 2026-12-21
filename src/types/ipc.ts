@@ -174,11 +174,27 @@ export type GroupingSnapshot = {
   threshold: number;
 };
 
+export type DiskFolderTotal = {
+  path: string;
+  fileCount: number;
+  sizeBytes: number;
+};
+
+export type DiskTypeTotal = {
+  extension: string;
+  fileCount: number;
+  sizeBytes: number;
+};
+
 export type DiskAnalysisResponse = {
   session: ScanSessionRecord;
   totalBytes: number;
   allocatedBytes: number | null;
   files: DetectedFileRecord[];
+  listedFileCount: number;
+  storedFileCount: number;
+  largestFolders: DiskFolderTotal[];
+  typeTotals: DiskTypeTotal[];
   duplicates: DuplicateGroupRecord[];
   grouping: GroupingSnapshot | null;
   threatDetection: "notRun" | "stored";
