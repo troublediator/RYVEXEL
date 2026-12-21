@@ -138,11 +138,6 @@ export function SystemMonitorPage() {
                 </div>
               )}
             </>
-          ) : tab === "network" ? (
-            <div>
-              <p className="muted">{snapshot.network.status}</p>
-              <p className="muted">No rows are listed for this source.</p>
-            </div>
           ) : (
             <SourcePanel
               source={
@@ -150,7 +145,9 @@ export function SystemMonitorPage() {
                   ? snapshot.startup
                   : tab === "services"
                     ? snapshot.services
-                    : snapshot.scheduledTasks
+                    : tab === "tasks"
+                      ? snapshot.scheduledTasks
+                      : snapshot.network
               }
             />
           )}
@@ -197,8 +194,8 @@ function SourcePanel({ source }: { source: MonitorSource }) {
               </tr>
             </thead>
             <tbody>
-              {entries.map((entry) => (
-                <tr key={`${entry.source}:${entry.path ?? entry.name}:${entry.detail ?? ""}`}>
+              {entries.map((entry, index) => (
+                <tr key={`${index}:${entry.source}:${entry.name}:${entry.detail ?? ""}`}>
                   <td>{entry.name}</td>
                   <td>{entry.source}</td>
                   <td className="path-cell">{entry.path ?? "not available"}</td>

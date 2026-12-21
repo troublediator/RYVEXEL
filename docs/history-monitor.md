@@ -12,7 +12,7 @@ Dashboard values come from stored scans or from measurements on this host. This 
 
 ## System Monitor
 
-On this Linux host, the process list is read from `/proc` and labeled as this host. CPU, publisher, and signature stay empty when they were not collected. Startup, services, scheduled tasks, and network activity stay unavailable, with no invented rows, until documented Windows APIs are used. The page does not stop processes and does not change startup items.
+On this Linux host, the process list is read from `/proc` and labeled as this host. CPU, publisher, and signature stay empty when they were not collected. Startup rows come from autostart directories that exist. Service rows come from systemd unit files on disk. Live systemd state stays unavailable when systemd is not running. Scheduled rows come from cron files and timer unit files that exist. Network rows come from `/proc/net` socket tables that exist. A process id is shown only when a `/proc` file-descriptor link names that socket. A Windows Run key, service list, Task Scheduler source, or Windows network table that cannot be read is reported as unavailable. The page does not stop processes, close connections, or change startup items.
 
 ## Limits
 

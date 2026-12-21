@@ -748,7 +748,7 @@ fn windows_scheduled() -> MonitorSource {
 }
 
 #[cfg(windows)]
-fn run_windows_command(program: &str, args: &[&str]) -> Result<String, String> {
+pub(super) fn run_windows_command(program: &str, args: &[&str]) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let output = std::process::Command::new(program)

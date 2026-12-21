@@ -256,12 +256,6 @@ export type HistorySnapshot = {
   notes: string[];
 };
 
-export type UnavailableSource = {
-  available: boolean;
-  status: string;
-  rows: string[];
-};
-
 export type MonitorEntry = {
   name: string;
   kind: string;
@@ -295,7 +289,7 @@ export type SystemMonitorSnapshot = {
   startup: MonitorSource;
   services: MonitorSource;
   scheduledTasks: MonitorSource;
-  network: UnavailableSource;
+  network: MonitorSource;
   notes: string[];
 };
 

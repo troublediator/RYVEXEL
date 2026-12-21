@@ -155,9 +155,20 @@ vi.mock("../services/ipc", () => ({
         ],
       },
       network: {
-        available: false,
-        status: "Network activity stays unavailable until it is read from a source that exists on this host.",
-        rows: [],
+        available: true,
+        status: "Network rows come from socket tables that exist on this host.",
+        entries: [
+          {
+            name: "tcp 127.0.0.1:4173",
+            kind: "socket",
+            source: "tcp",
+            path: "/proc/net/tcp",
+            detail: "LISTEN; remote 0.0.0.0:0; inode 76555; process not available",
+          },
+        ],
+        unavailable: [
+          "Windows network table: this host is not Windows, so netstat was not read.",
+        ],
       },
       notes: ["This page does not stop processes and does not change startup items, services, or scheduled tasks."],
     }),
@@ -245,6 +256,9 @@ describe("navigation", () => {
     await userEvent.click(screen.getByRole("button", { name: "Startup" }));
     expect(await screen.findByText("/etc/xdg/autostart/xscreensaver.desktop")).toBeInTheDocument();
     expect(screen.getByText(/HKCU and HKLM Run keys were not read/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Network Activity" }));
+    expect(await screen.findByText("tcp 127.0.0.1:4173")).toBeInTheDocument();
+    expect(screen.getByText(/Windows network table/)).toBeInTheDocument();
     expect(screen.queryByText(/World of Tanks/i)).not.toBeInTheDocument();
   });
 

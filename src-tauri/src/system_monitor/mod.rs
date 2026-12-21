@@ -1,6 +1,7 @@
-//! Process snapshot and host startup, service, and schedule rows.
-//! This module does not stop processes or change startup items.
+//! Process snapshot and host startup, service, schedule, and network rows.
+//! This module does not stop processes, close connections, or change startup items.
 
+mod network;
 mod sources;
 
 use serde::Serialize;
@@ -23,14 +24,6 @@ pub struct ProcessRecord {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UnavailableSource {
-    pub available: bool,
-    pub status: String,
-    pub rows: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct SystemMonitorSnapshot {
     pub host_label: String,
     pub process_source: String,
@@ -38,7 +31,7 @@ pub struct SystemMonitorSnapshot {
     pub startup: MonitorSource,
     pub services: MonitorSource,
     pub scheduled_tasks: MonitorSource,
-    pub network: UnavailableSource,
+    pub network: MonitorSource,
     pub notes: Vec<String>,
 }
 
@@ -55,25 +48,15 @@ pub fn snapshot() -> Result<SystemMonitorSnapshot, AppError> {
         startup: sources::startup_source(),
         services: sources::services_source(),
         scheduled_tasks: sources::scheduled_source(),
-        network: unavailable(
-            "Network activity stays unavailable until it is read from a source that exists on this host.",
-        ),
+        network: network::network_source(),
         notes: vec![
             "Process rows, when shown, come from this host and are not a Windows process list.".into(),
-            "Startup, service, and schedule rows come only from sources that exist on this host.".into(),
-            "This page does not stop processes and does not change startup items, services, or scheduled tasks.".into(),
+            "Startup, service, schedule, and network rows come only from sources that exist on this host.".into(),
+            "This page does not stop processes, close connections, or change startup items, services, or scheduled tasks.".into(),
             "A heuristic finding is not a reason to stop a process.".into(),
             "CPU, publisher, and signature are left empty when they were not collected.".into(),
         ],
     })
-}
-
-fn unavailable(status: &str) -> UnavailableSource {
-    UnavailableSource {
-        available: false,
-        status: status.into(),
-        rows: Vec::new(),
-    }
 }
 
 fn host_label() -> String {
@@ -205,8 +188,28 @@ mod tests {
                 .iter()
                 .any(|item| item.contains("Task Scheduler")));
         }
-        assert!(!snapshot.network.available);
-        assert!(snapshot.network.rows.is_empty());
+        #[cfg(target_os = "linux")]
+        {
+            assert!(snapshot.network.available);
+            assert!(snapshot
+                .network
+                .unavailable
+                .iter()
+                .any(|item| item.contains("Windows network table")));
+            assert!(snapshot
+                .network
+                .entries
+                .iter()
+                .all(|entry| entry.kind != "windows-socket"));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert!(snapshot
+                .network
+                .entries
+                .iter()
+                .all(|entry| entry.source != "tcp" || entry.kind == "windows-socket"));
+        }
     }
 
     #[test]
