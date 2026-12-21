@@ -1,10 +1,12 @@
-//! Process snapshot for this host. Windows sources stay unavailable until
-//! documented Windows APIs are used. This module does not stop processes or
-//! change startup items.
+//! Process snapshot and host startup, service, and schedule rows.
+//! This module does not stop processes or change startup items.
+
+mod sources;
 
 use serde::Serialize;
 
 use crate::error::AppError;
+use sources::MonitorSource;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,9 +35,9 @@ pub struct SystemMonitorSnapshot {
     pub host_label: String,
     pub process_source: String,
     pub processes: Vec<ProcessRecord>,
-    pub startup: UnavailableSource,
-    pub services: UnavailableSource,
-    pub scheduled_tasks: UnavailableSource,
+    pub startup: MonitorSource,
+    pub services: MonitorSource,
+    pub scheduled_tasks: MonitorSource,
     pub network: UnavailableSource,
     pub notes: Vec<String>,
 }
@@ -50,21 +52,17 @@ pub fn snapshot() -> Result<SystemMonitorSnapshot, AppError> {
         host_label: host_label(),
         process_source: process_source.into(),
         processes,
-        startup: unavailable(
-            "Startup items stay unavailable until they are read with documented Windows APIs.",
-        ),
-        services: unavailable(
-            "Services stay unavailable until they are read with documented Windows APIs.",
-        ),
-        scheduled_tasks: unavailable(
-            "Scheduled tasks stay unavailable until they are read with documented Windows APIs.",
-        ),
+        startup: sources::startup_source(),
+        services: sources::services_source(),
+        scheduled_tasks: sources::scheduled_source(),
         network: unavailable(
-            "Network activity stays unavailable until it is read with documented Windows APIs.",
+            "Network activity stays unavailable until it is read from a source that exists on this host.",
         ),
         notes: vec![
             "Process rows, when shown, come from this host and are not a Windows process list.".into(),
-            "This page does not stop processes and does not change startup items.".into(),
+            "Startup, service, and schedule rows come only from sources that exist on this host.".into(),
+            "This page does not stop processes and does not change startup items, services, or scheduled tasks.".into(),
+            "A heuristic finding is not a reason to stop a process.".into(),
             "CPU, publisher, and signature are left empty when they were not collected.".into(),
         ],
     })
@@ -184,12 +182,29 @@ mod tests {
             assert_eq!(snapshot.process_source, "unavailable");
             assert!(snapshot.processes.is_empty());
         }
-        assert!(!snapshot.startup.available);
-        assert!(snapshot.startup.rows.is_empty());
-        assert!(!snapshot.services.available);
-        assert!(snapshot.services.rows.is_empty());
-        assert!(!snapshot.scheduled_tasks.available);
-        assert!(snapshot.scheduled_tasks.rows.is_empty());
+        #[cfg(target_os = "linux")]
+        {
+            assert!(snapshot
+                .startup
+                .unavailable
+                .iter()
+                .any(|item| item.contains("Run keys")));
+            assert!(snapshot
+                .startup
+                .entries
+                .iter()
+                .all(|entry| entry.kind != "run-key"));
+            assert!(snapshot
+                .services
+                .entries
+                .iter()
+                .all(|entry| entry.kind != "windows-service"));
+            assert!(snapshot
+                .scheduled_tasks
+                .unavailable
+                .iter()
+                .any(|item| item.contains("Task Scheduler")));
+        }
         assert!(!snapshot.network.available);
         assert!(snapshot.network.rows.is_empty());
     }

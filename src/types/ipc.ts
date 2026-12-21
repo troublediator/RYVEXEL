@@ -262,6 +262,21 @@ export type UnavailableSource = {
   rows: string[];
 };
 
+export type MonitorEntry = {
+  name: string;
+  kind: string;
+  source: string;
+  path: string | null;
+  detail: string | null;
+};
+
+export type MonitorSource = {
+  available: boolean;
+  status: string;
+  entries: MonitorEntry[];
+  unavailable: string[];
+};
+
 export type ProcessRecord = {
   pid: number;
   name: string;
@@ -277,9 +292,9 @@ export type SystemMonitorSnapshot = {
   hostLabel: string;
   processSource: string;
   processes: ProcessRecord[];
-  startup: UnavailableSource;
-  services: UnavailableSource;
-  scheduledTasks: UnavailableSource;
+  startup: MonitorSource;
+  services: MonitorSource;
+  scheduledTasks: MonitorSource;
   network: UnavailableSource;
   notes: string[];
 };

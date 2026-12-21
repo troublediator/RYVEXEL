@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
 import { getSystemMonitor } from "../../services/ipc";
-import { isAppError, type AppError, type SystemMonitorSnapshot } from "../../types/ipc";
+import {
+  isAppError,
+  type AppError,
+  type MonitorEntry,
+  type MonitorSource,
+  type SystemMonitorSnapshot,
+} from "../../types/ipc";
 
 const TABS = [
   { id: "processes", label: "Processes" },
@@ -54,7 +60,7 @@ export function SystemMonitorPage() {
     <>
       <PageHeader
         title="System Monitor"
-        description="Process rows come from this host when the backend can read them. Windows process, service, startup, scheduled-task, and network sources stay unavailable until documented Windows APIs are used."
+        description="Rows come from sources that exist on this host. A Windows source that cannot be read here is marked unavailable. This page does not stop processes."
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -132,8 +138,21 @@ export function SystemMonitorPage() {
                 </div>
               )}
             </>
+          ) : tab === "network" ? (
+            <div>
+              <p className="muted">{snapshot.network.status}</p>
+              <p className="muted">No rows are listed for this source.</p>
+            </div>
           ) : (
-            <UnavailablePanel snapshot={snapshot} tab={tab} />
+            <SourcePanel
+              source={
+                tab === "startup"
+                  ? snapshot.startup
+                  : tab === "services"
+                    ? snapshot.services
+                    : snapshot.scheduledTasks
+              }
+            />
           )}
         </section>
       ) : (
@@ -143,27 +162,66 @@ export function SystemMonitorPage() {
   );
 }
 
-function UnavailablePanel({
-  snapshot,
-  tab,
-}: {
-  snapshot: SystemMonitorSnapshot;
-  tab: "startup" | "services" | "tasks" | "network";
-}) {
-  const source =
-    tab === "startup"
-      ? snapshot.startup
-      : tab === "services"
-        ? snapshot.services
-        : tab === "tasks"
-          ? snapshot.scheduledTasks
-          : snapshot.network;
+function SourcePanel({ source }: { source: MonitorSource }) {
+  const [query, setQuery] = useState("");
+  const entries = useMemo(() => filterEntries(source.entries, query), [query, source.entries]);
   return (
     <div>
       <p className="muted">{source.status}</p>
-      {source.rows.length === 0 ? (
-        <p className="muted">No rows are listed for this source.</p>
+      {source.unavailable.length > 0 ? (
+        <ul className="note-list">
+          {source.unavailable.map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
       ) : null}
+      <div className="field" style={{ marginTop: 12, maxWidth: 360 }}>
+        <label htmlFor="source-search">Search rows</label>
+        <input
+          id="source-search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      {entries.length === 0 ? (
+        <p className="muted">No rows are listed for this source.</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Source</th>
+                <th>Path</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <tr key={`${entry.source}:${entry.path ?? entry.name}:${entry.detail ?? ""}`}>
+                  <td>{entry.name}</td>
+                  <td>{entry.source}</td>
+                  <td className="path-cell">{entry.path ?? "not available"}</td>
+                  <td>{entry.detail ?? "not available"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
+  );
+}
+
+function filterEntries(entries: MonitorEntry[], query: string): MonitorEntry[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return entries;
+  }
+  return entries.filter((entry) =>
+    [entry.name, entry.source, entry.path ?? "", entry.detail ?? ""]
+      .join(" ")
+      .toLowerCase()
+      .includes(needle),
   );
 }

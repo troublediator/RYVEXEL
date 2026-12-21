@@ -123,26 +123,43 @@ vi.mock("../services/ipc", () => ({
       processSource: "available",
       processes: [],
       startup: {
-        available: false,
-        status: "Startup items stay unavailable until they are read with documented Windows APIs.",
-        rows: [],
+        available: true,
+        status: "Startup entries come from autostart directories that exist on this host.",
+        entries: [
+          {
+            name: "Screensaver",
+            kind: "autostart",
+            source: "System autostart",
+            path: "/etc/xdg/autostart/xscreensaver.desktop",
+            detail: "/usr/share/xscreensaver/xscreensaver-wrapper.sh -no-splash",
+          },
+        ],
+        unavailable: [
+          "Windows Run keys: this host is not Windows, so HKCU and HKLM Run keys were not read.",
+        ],
       },
       services: {
-        available: false,
-        status: "Services stay unavailable until they are read with documented Windows APIs.",
-        rows: [],
+        available: true,
+        status: "Service rows are systemd unit files that exist on this host.",
+        entries: [],
+        unavailable: [
+          "Windows services: this host is not Windows, so the service control manager was not read.",
+        ],
       },
       scheduledTasks: {
-        available: false,
-        status: "Scheduled tasks stay unavailable until they are read with documented Windows APIs.",
-        rows: [],
+        available: true,
+        status: "Scheduled rows come from cron files and systemd timer units that exist on this host.",
+        entries: [],
+        unavailable: [
+          "Windows Task Scheduler: this host is not Windows, so Task Scheduler was not read.",
+        ],
       },
       network: {
         available: false,
-        status: "Network activity stay unavailable until it is read with documented Windows APIs.",
+        status: "Network activity stays unavailable until it is read from a source that exists on this host.",
         rows: [],
       },
-      notes: ["This page does not stop processes and does not change startup items."],
+      notes: ["This page does not stop processes and does not change startup items, services, or scheduled tasks."],
     }),
 }));
 
@@ -225,6 +242,10 @@ describe("navigation", () => {
     renderApp("/system-monitor");
     expect(await screen.findByText(/This host \(Linux\)/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /kill|end process|stop process/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Startup" }));
+    expect(await screen.findByText("/etc/xdg/autostart/xscreensaver.desktop")).toBeInTheDocument();
+    expect(screen.getByText(/HKCU and HKLM Run keys were not read/)).toBeInTheDocument();
+    expect(screen.queryByText(/World of Tanks/i)).not.toBeInTheDocument();
   });
 
   it("does not invent installed applications on this host", async () => {
