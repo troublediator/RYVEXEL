@@ -272,7 +272,9 @@ function ThreatResults({ scan }: { scan: ScanResultsResponse["threatScan"] }) {
       <p className="muted">
         Authenticode: {scan.status.authenticode}. YARA rules installed:{" "}
         {scan.status.yara.rulesInstalled ? "yes" : "no"}. Indicator database installed:{" "}
-        {scan.status.indicatorDatabaseInstalled ? "yes" : "no"}.
+        {scan.status.indicatorDatabaseInstalled ? "yes" : "no"}. Version{" "}
+        {scan.status.indicatorVersion || "unspecified"}. License{" "}
+        {scan.status.indicatorLicense || "unspecified"}.
       </p>
       <h2>Stored findings</h2>
       {scan.detections.length === 0 ? (

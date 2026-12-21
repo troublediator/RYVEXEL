@@ -3,7 +3,7 @@
 This slice adds a local detection pipeline. It does not promise complete detection and does not replace Microsoft Defender.
 
 - SHA-256 is computed for walked files and compared with `crates/ryvexel-detect/indicators/local-indicators.json`.
-- That file ships empty and uninstalled. An empty database is not evidence that files are clean.
+- That file ships empty and uninstalled. It records `version` and `license` metadata. An optional `integritySha256` field, when present, must match the file bytes. An empty database is not evidence that files are clean.
 - Tests use a separate synthetic indicator list. No real malware hashes are bundled.
 - Files that start with `MZ` are parsed as PE data: headers, sections, imports, and version strings when those structures are present and in range.
 - A truncated or inconsistent PE file is recorded as `pe_corrupt`. The scan continues.

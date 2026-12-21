@@ -9,6 +9,7 @@ license = "Apache-2.0"
 ryvexel-paths = { path = "../ryvexel-paths" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 yara-x = "1.25.0"
 
 [target.'cfg(windows)'.dependencies]

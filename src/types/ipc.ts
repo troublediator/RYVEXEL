@@ -108,6 +108,8 @@ export type ThreatScanSnapshot = {
     indicatorDatabaseInstalled: boolean;
     indicatorSource: string;
     indicatorLabel: string;
+    indicatorVersion: string;
+    indicatorLicense: string;
     indicatorCount: number;
     yara: {
       engineAvailable: boolean;

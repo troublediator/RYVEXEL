@@ -453,9 +453,21 @@ function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["groupin
         <ul className="note-list">
           {grouping.groups.map((group) => (
             <li key={group.applicationId}>
-              {group.displayName}: {group.members.length} files, {group.totalBytes} bytes
-              {group.primaryPath ? `, primary path ${group.primaryPath}` : ""}. Config{" "}
-              {group.configBytes}, cache {group.cacheBytes}, logs {group.logBytes}.
+              <p>
+                {group.displayName}: {group.members.length} files, {group.totalBytes} bytes,
+                group confidence {group.confidence.toFixed(2)}
+                {group.primaryPath ? `, primary path ${group.primaryPath}` : ""}. Config{" "}
+                {group.configBytes}, cache {group.cacheBytes}, logs {group.logBytes}.
+              </p>
+              <ul className="note-list">
+                {group.members.map((member) => (
+                  <li key={member.path}>
+                    <span className="path-cell">{member.path}</span> — confidence{" "}
+                    {member.confidence.toFixed(2)}, {member.sizeBytes} bytes
+                    {member.signalsJson ? `. Signals: ${member.signalsJson}` : ""}
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>
@@ -463,10 +475,15 @@ function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["groupin
       {grouping.possibleLinks.length > 0 ? (
         <>
           <h2>Possible links, not included</h2>
+          <p className="muted">
+            These paths stay out of group totals. They are not auto-merged.
+          </p>
           <ul className="note-list">
             {grouping.possibleLinks.map((link) => (
               <li key={`${link.applicationId}:${link.path}`}>
-                {link.path} → {link.applicationName}: {link.reason}
+                <span className="path-cell">{link.path}</span> → {link.applicationName}: confidence{" "}
+                {link.confidence.toFixed(2)}. {link.reason}
+                {link.signalsJson ? ` Signals: ${link.signalsJson}` : ""}
               </li>
             ))}
           </ul>

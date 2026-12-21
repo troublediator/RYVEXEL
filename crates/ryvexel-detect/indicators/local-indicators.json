@@ -2,5 +2,8 @@
   "source": "local-indicator-database",
   "label": "No approved indicator database is installed. This file ships empty on purpose.",
   "installed": false,
+  "version": "0.0.0",
+  "license": "not applicable — no third-party indicator records are shipped",
+  "integritySha256": "",
   "indicators": []
 }

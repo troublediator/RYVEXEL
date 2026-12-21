@@ -20,6 +20,9 @@ const EMPTY_INDICATORS: &str = r#"{
   "source": "local-indicator-database",
   "label": "No approved indicator database is installed.",
   "installed": false,
+  "version": "0.0.0",
+  "license": "not applicable",
+  "integritySha256": "",
   "indicators": []
 }"#;
 

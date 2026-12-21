@@ -11,6 +11,7 @@ This slice walks one user-entered absolute directory and then groups walked file
 - A largest-folder row can fill the directory path field for a later walk of that folder.
 - File Intelligence uses the ten signals in the architecture. A name or folder-name match alone does not create a group.
 - Inclusion requires a strong signal, or two independent signals whose combined score is at least `0.55`.
+- When grouping is stored, Disk Analyzer lists group confidence, each member path with confidence and signal JSON, and possible links that were not auto-merged.
 - Group card sizes include only files that met the inclusion rule. Hard links do not add the same identity twice.
 - Windows signature, Uninstall registry, process, and startup sources are unavailable on this Linux host and are recorded as unavailable.
 - If `installed_apps` is empty, grouping does not cluster files by name.

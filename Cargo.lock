@@ -3649,7 +3649,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "ryvexel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "rusqlite",
@@ -3688,6 +3688,7 @@ dependencies = [
  "ryvexel-paths",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "windows 0.61.3",
  "yara-x",
