@@ -18,6 +18,7 @@ import {
   type AppError,
   type DetectedFileRecord,
   type DiskAnalysisResponse,
+  type DuplicateGroupRecord,
   type MountedFilesystemList,
 } from "../../types/ipc";
 
@@ -276,7 +277,14 @@ export function DiskAnalyzerPage() {
               <ul className="note-list">
                 {analysis.largestFolders.map((folder) => (
                   <li key={folder.path}>
-                    {folder.path}: {folder.fileCount} files, {folder.sizeBytes} bytes
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => setRoot(folder.path)}
+                    >
+                      Use {folder.path}
+                    </button>{" "}
+                    {fileCountLabel(folder.fileCount)}, {folder.sizeBytes} bytes
                   </li>
                 ))}
               </ul>
@@ -288,18 +296,14 @@ export function DiskAnalyzerPage() {
               <ul className="note-list">
                 {analysis.typeTotals.map((item) => (
                   <li key={item.extension}>
-                    {item.extension}: {item.fileCount} files, {item.sizeBytes} bytes
+                    {item.extension}: {fileCountLabel(item.fileCount)}, {item.sizeBytes} bytes
                   </li>
                 ))}
               </ul>
             )}
-            <h2>Largest files</h2>
-            <p className="muted">
-              The table lists {analysis.listedFileCount} of {analysis.storedFileCount} stored paths, largest first. Search and sort apply to those listed paths.
-            </p>
             <div className="form-grid">
               <div className="field">
-                <label htmlFor="disk-file-search">Search listed files</label>
+                <label htmlFor="disk-file-search">Search listed files and duplicates</label>
                 <input
                   id="disk-file-search"
                   value={fileQuery}
@@ -320,6 +324,22 @@ export function DiskAnalyzerPage() {
                 </select>
               </div>
             </div>
+            <h2>Duplicates</h2>
+            <p className="muted">
+              Groups use size, then SHA-256. Hard links that share one identity do not add wasted
+              bytes. This page does not delete duplicate files. Search also filters groups by member
+              path or SHA-256.
+            </p>
+            {analysis.duplicates.length === 0 ? (
+              <p className="muted">No duplicate groups were found in this walk.</p>
+            ) : (
+              <DuplicateGroups groups={analysis.duplicates} query={fileQuery} />
+            )}
+            <h2>Largest files</h2>
+            <p className="muted">
+              The table lists {analysis.listedFileCount} of {analysis.storedFileCount} stored paths,
+              largest first. Search and sort apply to those listed paths.
+            </p>
             {visibleFiles(analysis.files, fileQuery, fileSort).length === 0 && analysis.files.length > 0 ? (
               <p className="muted">No listed files matched the current search.</p>
             ) : (
@@ -327,20 +347,6 @@ export function DiskAnalyzerPage() {
             )}
             <h2>Application groups</h2>
             <GroupingResults grouping={analysis.grouping} />
-            <h2>Duplicates</h2>
-            {analysis.duplicates.length === 0 ? (
-              <p className="muted">No duplicate groups were found in this walk.</p>
-            ) : (
-              <ul className="note-list">
-                {analysis.duplicates.map((group) => (
-                  <li key={group.id}>
-                    {group.members.length} paths, {group.sizeBytes} bytes, wasted{" "}
-                    {group.wastedBytes} bytes
-                    {group.hardlinkOnly ? " (hard links only)" : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
           </section>
         ) : (
           <EmptyState detail="Enter an absolute directory path to walk real files. No drive sizes are shown until that walk finishes." />
@@ -348,6 +354,10 @@ export function DiskAnalyzerPage() {
       </div>
     </>
   );
+}
+
+function fileCountLabel(count: number): string {
+  return count === 1 ? "1 file" : `${count} files`;
 }
 
 function visibleFiles(files: DetectedFileRecord[], query: string, sort: FileSort): DetectedFileRecord[] {
@@ -368,6 +378,48 @@ function visibleFiles(files: DetectedFileRecord[], query: string, sort: FileSort
     return right.sizeBytes - left.sizeBytes || left.path.localeCompare(right.path);
   });
   return filtered;
+}
+
+function DuplicateGroups({
+  groups,
+  query,
+}: {
+  groups: DuplicateGroupRecord[];
+  query: string;
+}) {
+  const needle = query.trim().toLowerCase();
+  const visible = needle
+    ? groups.filter(
+        (group) =>
+          group.sha256.toLowerCase().includes(needle) ||
+          group.members.some((path) => path.toLowerCase().includes(needle)),
+      )
+    : groups;
+
+  if (visible.length === 0) {
+    return <p className="muted">No duplicate groups matched the current search.</p>;
+  }
+
+  return (
+    <ul className="note-list">
+      {visible.map((group) => (
+        <li key={group.id}>
+          <p>
+            {group.members.length} paths, {group.sizeBytes} bytes each, wasted {group.wastedBytes}{" "}
+            bytes
+            {group.hardlinkOnly ? " (hard links only)" : ""}. SHA-256 {group.sha256.slice(0, 12)}…
+          </p>
+          <ul className="note-list">
+            {group.members.map((path) => (
+              <li key={path} className="path-cell">
+                {path}
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["grouping"] }) {
