@@ -374,6 +374,84 @@ fn collect_reads_real_config_and_ignores_binary() {
 }
 
 #[test]
+fn multi_version_same_app_keeps_separate_install_roots() {
+    let v1 = "/games/World_of_Tanks_1.0";
+    let v2 = "/games/World_of_Tanks_2.0";
+    let seed_v1 = ApplicationSeed {
+        id: "wot-v1".into(),
+        name: "World of Tanks".into(),
+        publisher: Some("Wargaming.net".into()),
+        install_location: Some(v1.into()),
+        uninstall_key: Some("Wargaming.net_WorldOfTanks_1".into()),
+        package_family_name: None,
+        product_guid: Some("{11111111-1111-1111-1111-111111111111}".into()),
+        display_icon_path: None,
+        uninstall_executable: None,
+        known_directories: vec![v1.into()],
+        process_image_paths: Vec::new(),
+        executable_references: Vec::new(),
+    };
+    let seed_v2 = ApplicationSeed {
+        id: "wot-v2".into(),
+        name: "World of Tanks".into(),
+        publisher: Some("Wargaming.net".into()),
+        install_location: Some(v2.into()),
+        uninstall_key: Some("Wargaming.net_WorldOfTanks_2".into()),
+        package_family_name: None,
+        product_guid: Some("{22222222-2222-2222-2222-222222222222}".into()),
+        display_icon_path: None,
+        uninstall_executable: None,
+        known_directories: vec![v2.into()],
+        process_image_paths: Vec::new(),
+        executable_references: Vec::new(),
+    };
+    let result = group(
+        vec![seed_v1, seed_v2],
+        vec![
+            file(&format!("{v1}/WorldOfTanks.exe"), 100),
+            file(&format!("{v2}/WorldOfTanks.exe"), 120),
+            file("/shared/libs/common.dll", 50),
+        ],
+        available_all(),
+    );
+    assert_eq!(result.groups.len(), 2);
+    let v1_group = result
+        .groups
+        .iter()
+        .find(|group| group.application_id == "wot-v1")
+        .expect("v1 group");
+    let v2_group = result
+        .groups
+        .iter()
+        .find(|group| group.application_id == "wot-v2")
+        .expect("v2 group");
+    assert!(v1_group
+        .members
+        .iter()
+        .any(|member| member.path == format!("{v1}/WorldOfTanks.exe")));
+    assert!(v2_group
+        .members
+        .iter()
+        .any(|member| member.path == format!("{v2}/WorldOfTanks.exe")));
+    assert!(!v1_group
+        .members
+        .iter()
+        .any(|member| member.path.contains("World_of_Tanks_2.0")));
+    assert!(!v2_group
+        .members
+        .iter()
+        .any(|member| member.path.contains("World_of_Tanks_1.0")));
+    assert!(!v1_group
+        .members
+        .iter()
+        .any(|member| member.path == "/shared/libs/common.dll"));
+    assert!(!v2_group
+        .members
+        .iter()
+        .any(|member| member.path == "/shared/libs/common.dll"));
+}
+
+#[test]
 fn contradiction_with_another_install_location_blocks_membership() {
     let other = ApplicationSeed {
         id: "other".into(),

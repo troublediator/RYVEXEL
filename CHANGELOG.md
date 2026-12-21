@@ -4,6 +4,8 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Path safety rejects Windows device/`\\?\` forms, oversized paths, and control characters; walk records `access_error` when a sibling file disappears mid-scan.
+- File Intelligence grouping fixture: multi-version same-name apps keep separate install roots; shared libs outside those roots are not auto-merged.
 - Quarantine requires confirmation before the original file may be removed; integrity check for stored copies; source re-hash before delete.
 - Disk Analyzer lists duplicate member paths and wasted bytes without auto-delete; folder drill-in filters results.
 - Indicator database schema carries version and license fields; shipped database remains empty.

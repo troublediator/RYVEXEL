@@ -220,6 +220,56 @@ fn pause_checkpoint_resumes_without_repeating_or_skipping_files() {
 }
 
 #[test]
+fn walk_survives_files_removed_during_scan() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let late = root.join("zzz");
+    fs::create_dir(&late).unwrap();
+    let keep = late.join("keep.txt");
+    let victim = late.join("victim.txt");
+    write_file(&keep, b"keep");
+    write_file(&victim, b"remove-me");
+    let cancel = AtomicBool::new(false);
+    let removed = AtomicBool::new(false);
+    let skip_reasons = Mutex::new(Vec::new());
+    let summary = walk_directory(
+        root.to_str().unwrap(),
+        &WalkOptions {
+            progress_interval: Duration::from_millis(1),
+            max_depth: None,
+            skip_pseudo_filesystems: false,
+        },
+        &cancel,
+        |item| {
+            if item.skip_reason.is_none()
+                && item.metadata.path.contains("zzz")
+                && !removed.swap(true, Ordering::Relaxed)
+            {
+                let other = if item.metadata.path.ends_with("keep.txt") {
+                    &victim
+                } else {
+                    &keep
+                };
+                let _ = fs::remove_file(other);
+            }
+            if let Some(reason) = item.skip_reason.clone() {
+                skip_reasons.lock().unwrap().push(reason);
+            }
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(!summary.cancelled);
+    assert_eq!(summary.files_checked, 1);
+    assert!(summary.files_skipped >= 1);
+    let reasons = skip_reasons.into_inner().unwrap();
+    assert!(
+        reasons.iter().any(|reason| reason.starts_with("access_error")),
+        "expected an access_error skip after mid-walk sibling delete, got {reasons:?}"
+    );
+}
+
+#[test]
 fn cancel_stops_the_walk() {
     let dir = tempdir().unwrap();
     let root = dir.path().to_path_buf();

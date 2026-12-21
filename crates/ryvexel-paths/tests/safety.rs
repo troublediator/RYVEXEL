@@ -11,7 +11,17 @@ fn rejects_traversal_relative_and_unc_paths() {
     assert!(validate_absolute_path("relative.txt").is_err());
     assert!(validate_absolute_path("/tmp/../etc/passwd").is_err());
     assert!(validate_absolute_path("//server/share/file.txt").is_err());
+    assert!(validate_absolute_path("\\\\server\\share\\file.txt").is_err());
     assert!(validate_absolute_path("").is_err());
+}
+
+#[test]
+fn rejects_windows_device_extended_and_oversized_paths() {
+    assert!(validate_absolute_path("C:\\\\?\\C:\\Windows\\System32\\cmd.exe").is_err());
+    assert!(validate_absolute_path("\\\\?\\C:\\Windows\\System32\\cmd.exe").is_err());
+    assert!(validate_absolute_path("\\\\.\\PhysicalDrive0").is_err());
+    assert!(validate_absolute_path(&format!("/{}/", "a".repeat(4096))).is_err());
+    assert!(validate_absolute_path("/tmp/\u{0007}evil").is_err());
 }
 
 #[test]
