@@ -29,6 +29,13 @@ vi.mock("../services/ipc", () => ({
   updateSettings: (patch: unknown) => Promise.resolve(patch),
   getLatestDiskAnalysis: () => Promise.resolve(null),
   getLatestScan: () => Promise.resolve(null),
+  listMountedFilesystems: () =>
+    Promise.resolve({
+      available: false,
+      hostLabel: "This host (Linux)",
+      filesystems: [],
+      notes: ["Mounted filesystems on this page are read from this Linux host. Windows drive letters are not invented."],
+    }),
   startDiskAnalysis: () => Promise.resolve({ sessionId: "disk-1" }),
   startScan: () => Promise.resolve({ sessionId: "scan-1" }),
   cancelScan: () => Promise.resolve(),
@@ -128,7 +135,7 @@ describe("navigation", () => {
 
   it("offers a real directory walk and no fake detections", async () => {
     renderApp("/security-scanner");
-    expect(await screen.findByRole("button", { name: "Walk directory" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Scan directory" })).toBeDisabled();
     expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
     expect(screen.getByText(/does not promise complete detection/i)).toBeInTheDocument();
   });
@@ -175,6 +182,9 @@ describe("navigation", () => {
     expect(await screen.findByTestId("empty-state")).toHaveTextContent(
       "Enter an absolute directory path to walk real files",
     );
+    expect(screen.queryByText(/Threat detection is not installed/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Drive enumeration is not implemented/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/Windows drive letters are not invented/i)).toBeInTheDocument();
     expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/World of Tanks/i)).not.toBeInTheDocument();
   });

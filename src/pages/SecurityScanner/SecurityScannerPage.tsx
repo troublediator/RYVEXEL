@@ -103,7 +103,7 @@ export function SecurityScannerPage() {
     <>
       <PageHeader
         title="Security Scanner"
-        description="Custom directory scan. This page does not promise complete detection and does not replace Microsoft Defender."
+        description="Scan one selected directory with the local detector. This page shows only stored results. It does not promise complete detection and does not replace Microsoft Defender."
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -123,7 +123,7 @@ export function SecurityScannerPage() {
         </div>
         <div className="actions">
           <button className="button" type="submit" disabled={busy || root.trim() === ""}>
-            Walk directory
+            Scan directory
           </button>
           <button
             className="button secondary"
@@ -134,7 +134,7 @@ export function SecurityScannerPage() {
             Cancel
           </button>
         </div>
-        {busy ? <p className="status-text">Walking {progressPath || root}</p> : null}
+        {busy ? <p className="status-text">Scanning {progressPath || root}</p> : null}
       </form>
       <div style={{ marginTop: 16 }}>
         {results ? (
@@ -147,7 +147,7 @@ export function SecurityScannerPage() {
             <FileTable files={results.files} />
           </section>
         ) : (
-          <EmptyState detail="Choose a directory to walk. This page does not show sample detections." />
+          <EmptyState detail="Choose a directory to scan. This page shows only stored results and does not show sample detections." />
         )}
       </div>
     </>

@@ -134,7 +134,7 @@ pub fn get_disk_analysis(
         session,
         total_bytes,
         allocated_bytes,
-        threat_detection: "notInstalled",
+        threat_detection: "notRun",
     })
 }
 
@@ -157,7 +157,7 @@ pub fn get_latest_disk_analysis(
         session,
         total_bytes,
         allocated_bytes,
-        threat_detection: "notInstalled",
+        threat_detection: "notRun",
     }))
 }
 

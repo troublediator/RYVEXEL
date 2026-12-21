@@ -8,9 +8,15 @@ import {
   getLatestDiskAnalysis,
   getScanStatus,
   listenProgress,
+  listMountedFilesystems,
   startDiskAnalysis,
 } from "../../services/ipc";
-import { isAppError, type AppError, type DiskAnalysisResponse } from "../../types/ipc";
+import {
+  isAppError,
+  type AppError,
+  type DiskAnalysisResponse,
+  type MountedFilesystemList,
+} from "../../types/ipc";
 
 export function DiskAnalyzerPage() {
   const [root, setRoot] = useState("");
@@ -19,6 +25,25 @@ export function DiskAnalyzerPage() {
   const [progressPath, setProgressPath] = useState("");
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [mounts, setMounts] = useState<MountedFilesystemList | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    listMountedFilesystems()
+      .then((value) => {
+        if (!cancelled) {
+          setMounts(value);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled && isAppError(reason) && reason.code !== "IPC_UNAVAILABLE") {
+          setError(reason);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -113,13 +138,46 @@ export function DiskAnalyzerPage() {
     <>
       <PageHeader
         title="Disk Analyzer"
-        description="Analyze one selected directory. Drive enumeration is not implemented yet. Sizes come only from the walked files."
+        description="Analyze one selected directory. Mounted filesystems below are read from this host. Walked file sizes come only from that walk."
       />
       {error ? (
         <div className="error-banner" role="alert">
           {error.message}
         </div>
       ) : null}
+      <section className="panel" style={{ marginBottom: 16 }}>
+        <h2>Mounted filesystems</h2>
+        {mounts ? (
+          <>
+            <p className="muted">{mounts.hostLabel}</p>
+            <ul className="note-list">
+              {mounts.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+            {mounts.filesystems.length === 0 ? (
+              <p className="muted">No mounted filesystem sizes are available from this host.</p>
+            ) : (
+              <ul className="note-list">
+                {mounts.filesystems.map((item) => (
+                  <li key={item.mountPath}>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => setRoot(item.mountPath)}
+                    >
+                      Use {item.mountPath}
+                    </button>{" "}
+                    {item.filesystem}: {item.freeBytes} free of {item.totalBytes} bytes
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <p className="muted">Mounted filesystems have not been read. No drive letters are shown.</p>
+        )}
+      </section>
       <form className="panel form-grid" onSubmit={onAnalyze}>
         <div className="field">
           <label htmlFor="disk-root">Directory path</label>
@@ -158,7 +216,7 @@ export function DiskAnalyzerPage() {
                 : `${analysis.allocatedBytes} bytes`}
             </p>
             <p className="muted">
-              Threat detection is not installed. This walk does not classify files as threats.
+              The local detector is present. This directory walk does not classify files as threats. Security Scanner stores detection results separately. An empty indicator database is not a clean-machine result.
             </p>
             <FileTable files={analysis.files} />
             <h2>Application groups</h2>

@@ -79,30 +79,15 @@ pub fn build_overview(
 }
 
 fn host_storage() -> Vec<DriveSummary> {
-    #[cfg(all(unix, target_os = "linux"))]
-    {
-        if let Some(drive) = linux_root_storage() {
-            return vec![drive];
-        }
-    }
-    Vec::new()
-}
-
-#[cfg(all(unix, target_os = "linux"))]
-fn linux_root_storage() -> Option<DriveSummary> {
-    let path = std::ffi::CString::new("/").ok()?;
-    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    let result = unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) };
-    if result != 0 {
-        return None;
-    }
-    let stats = unsafe { stats.assume_init() };
-    let block = stats.f_frsize as i64;
-    Some(DriveSummary {
-        name: "This host (Linux) /".into(),
-        total_bytes: (stats.f_blocks as i64).saturating_mul(block),
-        free_bytes: (stats.f_bavail as i64).saturating_mul(block),
-    })
+    crate::drives::list_mounted_filesystems()
+        .filesystems
+        .into_iter()
+        .map(|item| DriveSummary {
+            name: item.name,
+            total_bytes: item.total_bytes,
+            free_bytes: item.free_bytes,
+        })
+        .collect()
 }
 
 fn host_load() -> Option<String> {

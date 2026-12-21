@@ -274,7 +274,7 @@ fn run_walk(
                 "allocatedBytes": allocated_bytes,
                 "filesChecked": files_checked,
                 "filesSkipped": files_skipped,
-                "threatDetection": "notInstalled",
+                "threatDetection": if kind == "custom" { "stored" } else { "notRun" },
             });
             let _ = db.put_scan_result(&session_id, "directory_summary", &summary.to_string());
         }

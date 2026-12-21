@@ -163,7 +163,22 @@ export type DiskAnalysisResponse = {
   files: DetectedFileRecord[];
   duplicates: DuplicateGroupRecord[];
   grouping: GroupingSnapshot | null;
-  threatDetection: "notInstalled";
+  threatDetection: "notRun" | "stored";
+};
+
+export type MountedFilesystem = {
+  name: string;
+  mountPath: string;
+  filesystem: string;
+  totalBytes: number;
+  freeBytes: number;
+};
+
+export type MountedFilesystemList = {
+  available: boolean;
+  hostLabel: string;
+  filesystems: MountedFilesystem[];
+  notes: string[];
 };
 
 export type ProgressPayload = {

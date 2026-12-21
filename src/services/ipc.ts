@@ -9,6 +9,7 @@ import {
   type CleanupResult,
   type DiskAnalysisResponse,
   type HistorySnapshot,
+  type MountedFilesystemList,
   type ProgressPayload,
   type QuarantineItem,
   type QuarantineList,
@@ -67,6 +68,10 @@ export function updateSettings(patch: SettingsPatch): Promise<AppSettings> {
 
 export function getSystemOverview(): Promise<SystemOverview> {
   return call<SystemOverview>("get_system_overview");
+}
+
+export function listMountedFilesystems(): Promise<MountedFilesystemList> {
+  return call<MountedFilesystemList>("list_mounted_filesystems");
 }
 
 export function getHistory(): Promise<HistorySnapshot> {

@@ -3,6 +3,7 @@ mod cleanup;
 mod commands;
 mod database;
 mod disk_analyzer;
+mod drives;
 mod error;
 mod events;
 mod file_intelligence;
@@ -74,6 +75,7 @@ pub fn run() {
             commands::quarantine::execute_cleanup_preview,
             commands::history::get_history,
             commands::history::get_system_monitor,
+            commands::overview::list_mounted_filesystems,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RYVEXEL");
@@ -413,5 +415,93 @@ mod tests {
             .iter()
             .all(|item| !item.wording.to_ascii_lowercase().contains("virus detected")));
         assert_eq!(db.list_threat_detections(&session).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn custom_scan_persists_a_synthetic_heuristic_without_calling_the_machine_clean() {
+        use ryvexel_db::{DetectedFileInsert, FileMetadataInsert};
+        use std::fs;
+
+        let fixture = tempdir().unwrap();
+        let path = fixture.path().join("synthetic-wx.exe");
+        fs::write(&path, minimal_writable_executable_pe()).unwrap();
+
+        let db = Database::open(tempdir().unwrap().path().join("ryvexel.sqlite")).unwrap();
+        let session = db
+            .create_scan_session("custom", "balanced", "2026-12-21T00:00:00Z")
+            .unwrap();
+        let display = path.to_string_lossy().into_owned();
+        db.insert_walk_batch(
+            &session,
+            &[DetectedFileInsert {
+                path: display.clone(),
+                size_bytes: 1024,
+                allocated_bytes: Some(1024),
+                sha256: None,
+                skip_reason: None,
+                analysis_status: "metadata".into(),
+            }],
+            &[FileMetadataInsert {
+                path: display.clone(),
+                name: "synthetic-wx.exe".into(),
+                extension: Some("exe".into()),
+                size_bytes: 1024,
+                allocated_bytes: Some(1024),
+                created_at_fs: None,
+                modified_at_fs: None,
+                accessed_at_fs: None,
+                sha256: None,
+                volume_serial: None,
+                file_index: None,
+                hardlink_count: None,
+                file_type: "file".into(),
+                analysis_status: "metadata".into(),
+            }],
+        )
+        .unwrap();
+
+        let snapshot = crate::threat_detection::analyze_session(&db, &session).unwrap();
+        assert_eq!(snapshot.files_analyzed, 1);
+        assert!(!snapshot.status.indicator_database_installed);
+        assert!(snapshot.status.notes.iter().any(|note| {
+            note.contains("not evidence that scanned files are clean")
+        }));
+        assert_eq!(snapshot.detections.len(), 1);
+        assert_eq!(snapshot.detections[0].wording, "Suspicious indicator.");
+        assert_eq!(db.list_threat_detections(&session).unwrap().len(), 1);
+        let stored = crate::threat_detection::load_snapshot(&db, &session)
+            .unwrap()
+            .unwrap();
+        assert_eq!(stored.detections.len(), 1);
+        assert_eq!(stored.detections[0].path, display);
+    }
+
+    fn minimal_writable_executable_pe() -> Vec<u8> {
+        let pe_offset = 0x80usize;
+        let optional_size = 224usize;
+        let section_table = pe_offset + 24 + optional_size;
+        let raw_ptr = 0x200usize;
+        let raw_size = 0x200usize;
+        let mut data = vec![0_u8; raw_ptr + raw_size];
+        data[0] = b'M';
+        data[1] = b'Z';
+        data[0x3c..0x40].copy_from_slice(&(pe_offset as u32).to_le_bytes());
+        data[pe_offset..pe_offset + 4].copy_from_slice(b"PE\0\0");
+        data[pe_offset + 4..pe_offset + 6].copy_from_slice(&0x14c_u16.to_le_bytes());
+        data[pe_offset + 6..pe_offset + 8].copy_from_slice(&1_u16.to_le_bytes());
+        data[pe_offset + 20..pe_offset + 22].copy_from_slice(&(optional_size as u16).to_le_bytes());
+        data[pe_offset + 22..pe_offset + 24].copy_from_slice(&0x102_u16.to_le_bytes());
+        let optional = pe_offset + 24;
+        data[optional..optional + 2].copy_from_slice(&0x10b_u16.to_le_bytes());
+        data[optional + 16..optional + 20].copy_from_slice(&0x1000_u32.to_le_bytes());
+        data[optional + 68..optional + 70].copy_from_slice(&3_u16.to_le_bytes());
+        data[optional + 92..optional + 96].copy_from_slice(&16_u32.to_le_bytes());
+        data[section_table..section_table + 5].copy_from_slice(b".text");
+        data[section_table + 8..section_table + 12].copy_from_slice(&0x200_u32.to_le_bytes());
+        data[section_table + 12..section_table + 16].copy_from_slice(&0x1000_u32.to_le_bytes());
+        data[section_table + 16..section_table + 20].copy_from_slice(&(raw_size as u32).to_le_bytes());
+        data[section_table + 20..section_table + 24].copy_from_slice(&(raw_ptr as u32).to_le_bytes());
+        data[section_table + 36..section_table + 40].copy_from_slice(&0xE000_0020_u32.to_le_bytes());
+        data
     }
 }

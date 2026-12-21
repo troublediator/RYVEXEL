@@ -12,5 +12,6 @@ This slice adds a local detection pipeline. It does not promise complete detecti
 - Severity and confidence are stored separately.
 - Hash matches are worded as a match with a local indicator. Heuristic findings are worded as `Suspicious indicator.`
 - Security Scanner shows only detections stored for the session.
+- Disk Analyzer does not classify files as threats. The sentence that detection is not installed was stale: the local detector is present, and a disk walk does not run it.
 - Behavioral collection from startup, services, processes, and network tables is not part of this slice.
 - Windows verification was not performed.
