@@ -60,7 +60,7 @@ npm run tauri build
 
 `.github/workflows/windows.yml` runs those npm checks and `cargo test` on `windows-latest`. `.github/workflows/windows-release.yml` runs `npm run tauri build` on `windows-latest` and keeps the unsigned installer or executable when that build produces one. A workflow result is known only after GitHub reports it.
 
-The unsigned Windows download is https://github.com/troublediator/RYVEXEL/releases/tag/v0.1.0. It includes `RYVEXEL_0.1.0_x64-setup.exe`, `RYVEXEL_0.1.0_x64_en-US.msi`, and `RYVEXEL.exe`. The build is unsigned. A Windows desktop launch of that download was not verified on the Linux machine used for this repository.
+The unsigned Windows download is https://github.com/troublediator/RYVEXEL/releases/tag/v0.1.1. It includes `RYVEXEL_0.1.0_x64-setup.exe`, `RYVEXEL_0.1.0_x64_en-US.msi`, and `RYVEXEL.exe`. Those installer filenames still say `0.1.0` because that release was built before the project version was set to `0.1.1`. The build is unsigned. A Windows desktop launch of that download was not verified on the Linux machine used for this repository. The shipped indicator database is empty. An empty indicator database is not evidence that a machine is clean.
 
 ## Directory scan pause
 
