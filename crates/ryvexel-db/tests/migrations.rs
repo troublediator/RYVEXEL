@@ -60,6 +60,7 @@ fn settings_persist_across_reopen() {
             history_session_limit: Some(12),
             history_max_age_days: Some(30),
             hide_store_block: Some(true),
+            ui_language: Some("en".into()),
         })
         .unwrap();
     }
@@ -68,6 +69,26 @@ fn settings_persist_across_reopen() {
     assert_eq!(stored.load_mode, "low");
     assert_eq!(stored.history_session_limit, 12);
     assert_eq!(stored.history_max_age_days, 30);
+    assert_eq!(stored.ui_language, "en");
+}
+
+#[test]
+fn ui_language_defaults_to_russian_and_persists() {
+    let db = Database::open_in_memory().unwrap();
+    assert_eq!(db.get_settings().unwrap().ui_language, "ru");
+    db.update_settings(SettingsPatch {
+        ui_language: Some("en".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(db.get_settings().unwrap().ui_language, "en");
+    let err = db
+        .update_settings(SettingsPatch {
+            ui_language: Some("de".into()),
+            ..Default::default()
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), "INVALID_ARGUMENT");
 }
 
 #[test]

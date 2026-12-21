@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
 import { getSystemMonitor } from "../../services/ipc";
 import {
   isAppError,
@@ -10,18 +11,18 @@ import {
   type SystemMonitorSnapshot,
 } from "../../types/ipc";
 
-const TABS = [
-  { id: "processes", label: "Processes" },
-  { id: "startup", label: "Startup" },
-  { id: "services", label: "Services" },
-  { id: "tasks", label: "Scheduled Tasks" },
-  { id: "network", label: "Network Activity" },
-] as const;
-
 export function SystemMonitorPage() {
+  const { messages, t } = useLocale();
+  const tabs = [
+    { id: "processes" as const, label: messages.monitor.tabProcesses },
+    { id: "startup" as const, label: messages.monitor.tabStartup },
+    { id: "services" as const, label: messages.monitor.tabServices },
+    { id: "tasks" as const, label: messages.monitor.tabTasks },
+    { id: "network" as const, label: messages.monitor.tabNetwork },
+  ];
   const [snapshot, setSnapshot] = useState<SystemMonitorSnapshot | null>(null);
   const [error, setError] = useState<AppError | null>(null);
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("processes");
+  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("processes");
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -59,8 +60,8 @@ export function SystemMonitorPage() {
   return (
     <>
       <PageHeader
-        title="System Monitor"
-        description="Rows come from sources that exist on this host. A Windows source that cannot be read here is marked unavailable. This page does not stop processes."
+        title={messages.monitor.title}
+        description={messages.monitor.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -68,7 +69,7 @@ export function SystemMonitorPage() {
         </div>
       ) : null}
       <div className="actions" style={{ marginBottom: 12, flexWrap: "wrap" }}>
-        {TABS.map((item) => (
+        {tabs.map((item) => (
           <button
             key={item.id}
             className={tab === item.id ? "button" : "button secondary"}
@@ -81,7 +82,9 @@ export function SystemMonitorPage() {
       </div>
       {snapshot ? (
         <section className="panel">
-          <p className="muted">{snapshot.hostLabel}. This page does not stop processes.</p>
+          <p className="muted">
+            {t(messages.monitor.hostNote, { host: snapshot.hostLabel })}
+          </p>
           <ul className="note-list">
             {snapshot.notes.map((note) => (
               <li key={note}>{note}</li>
@@ -90,7 +93,7 @@ export function SystemMonitorPage() {
           {tab === "processes" ? (
             <>
               <div className="field" style={{ marginTop: 12, maxWidth: 360 }}>
-                <label htmlFor="process-search">Search processes</label>
+                <label htmlFor="process-search">{messages.monitor.searchProcesses}</label>
                 <input
                   id="process-search"
                   value={query}
@@ -98,23 +101,21 @@ export function SystemMonitorPage() {
                 />
               </div>
               {snapshot.processSource !== "available" ? (
-                <p className="muted">
-                  Process list is unavailable on this host. No sample processes are shown.
-                </p>
+                <p className="muted">{messages.monitor.processesUnavailable}</p>
               ) : processes.length === 0 ? (
-                <p className="muted">No processes matched the current search.</p>
+                <p className="muted">{messages.monitor.noProcessMatch}</p>
               ) : (
                 <div className="table-wrap">
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>PID</th>
-                        <th>Name</th>
-                        <th>Parent</th>
-                        <th>Memory</th>
-                        <th>Path</th>
-                        <th>CPU</th>
-                        <th>Started</th>
+                        <th>{messages.monitor.pid}</th>
+                        <th>{messages.monitor.name}</th>
+                        <th>{messages.monitor.parent}</th>
+                        <th>{messages.monitor.memory}</th>
+                        <th>{messages.monitor.path}</th>
+                        <th>{messages.monitor.cpu}</th>
+                        <th>{messages.monitor.started}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -122,21 +123,21 @@ export function SystemMonitorPage() {
                         <tr key={process.pid}>
                           <td>{process.pid}</td>
                           <td>{process.name}</td>
-                          <td>{process.parentPid ?? "not available"}</td>
+                          <td>{process.parentPid ?? messages.notAvailable}</td>
                           <td>
                             {process.memoryBytes === null
-                              ? "not available"
+                              ? messages.notAvailable
                               : `${process.memoryBytes} bytes`}
                           </td>
                           <td className="path-cell">
-                            {process.executablePath ?? "not available"}
+                            {process.executablePath ?? messages.notAvailable}
                           </td>
                           <td>
                             {process.cpuPercent === null || process.cpuPercent === undefined
-                              ? "not measured"
+                              ? messages.monitor.notMeasured
                               : `${process.cpuPercent.toFixed(1)}%`}
                           </td>
-                          <td>{process.startedAt ?? "not available"}</td>
+                          <td>{process.startedAt ?? messages.notAvailable}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -159,13 +160,14 @@ export function SystemMonitorPage() {
           )}
         </section>
       ) : (
-        <EmptyState detail="System monitoring has not been loaded. This page does not show sample processes or load figures." />
+        <EmptyState detail={messages.monitor.emptyDetail} />
       )}
     </>
   );
 }
 
 function SourcePanel({ source }: { source: MonitorSource }) {
+  const { messages } = useLocale();
   const [query, setQuery] = useState("");
   const entries = useMemo(() => filterEntries(source.entries, query), [query, source.entries]);
   return (
@@ -179,7 +181,7 @@ function SourcePanel({ source }: { source: MonitorSource }) {
         </ul>
       ) : null}
       <div className="field" style={{ marginTop: 12, maxWidth: 360 }}>
-        <label htmlFor="source-search">Search rows</label>
+        <label htmlFor="source-search">{messages.monitor.searchRows}</label>
         <input
           id="source-search"
           value={query}
@@ -187,16 +189,16 @@ function SourcePanel({ source }: { source: MonitorSource }) {
         />
       </div>
       {entries.length === 0 ? (
-        <p className="muted">No rows are listed for this source.</p>
+        <p className="muted">{messages.monitor.noRows}</p>
       ) : (
         <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Source</th>
-                <th>Path</th>
-                <th>Detail</th>
+                <th>{messages.monitor.name}</th>
+                <th>{messages.monitor.source}</th>
+                <th>{messages.monitor.path}</th>
+                <th>{messages.monitor.detail}</th>
               </tr>
             </thead>
             <tbody>
@@ -204,8 +206,8 @@ function SourcePanel({ source }: { source: MonitorSource }) {
                 <tr key={`${index}:${entry.source}:${entry.name}:${entry.detail ?? ""}`}>
                   <td>{entry.name}</td>
                   <td>{entry.source}</td>
-                  <td className="path-cell">{entry.path ?? "not available"}</td>
-                  <td>{entry.detail ?? "not available"}</td>
+                  <td className="path-cell">{entry.path ?? messages.notAvailable}</td>
+                  <td>{entry.detail ?? messages.notAvailable}</td>
                 </tr>
               ))}
             </tbody>

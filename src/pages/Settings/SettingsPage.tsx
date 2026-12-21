@@ -1,11 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
+import type { Locale } from "../../i18n/messages";
 import { getSettings, updateSettings } from "../../services/ipc";
-import { isAppError, type AppError, type AppSettings, type LoadMode } from "../../types/ipc";
+import {
+  isAppError,
+  type AppError,
+  type AppSettings,
+  type LoadMode,
+  type UiLanguage,
+} from "../../types/ipc";
 
 const LOAD_MODES: LoadMode[] = ["low", "balanced", "performance"];
 
 export function SettingsPage() {
+  const { messages, locale, setLocale } = useLocale();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [error, setError] = useState<AppError | null>(null);
   const [status, setStatus] = useState<string>("");
@@ -26,7 +35,7 @@ export function SettingsPage() {
               ? reason
               : {
                   code: "IPC_ERROR",
-                  message: "Settings could not be loaded.",
+                  message: messages.settings.loadError,
                   details: null,
                 },
           );
@@ -35,7 +44,7 @@ export function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [messages.settings.loadError]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,14 +57,17 @@ export function SettingsPage() {
     try {
       const saved = await updateSettings(settings);
       setSettings(saved);
-      setStatus("Settings saved to the local database.");
+      if (saved.uiLanguage !== locale) {
+        await setLocale(saved.uiLanguage as Locale);
+      }
+      setStatus(messages.settings.saved);
     } catch (reason: unknown) {
       setError(
         isAppError(reason)
           ? reason
           : {
               code: "IPC_ERROR",
-              message: "Settings could not be saved.",
+              message: messages.settings.saveError,
               details: null,
             },
       );
@@ -64,11 +76,34 @@ export function SettingsPage() {
     }
   }
 
+  async function onLanguageChange(next: UiLanguage) {
+    if (!settings) {
+      return;
+    }
+    setSettings({ ...settings, uiLanguage: next });
+    setError(null);
+    try {
+      await setLocale(next);
+      const saved = await getSettings();
+      setSettings(saved);
+    } catch (reason: unknown) {
+      setError(
+        isAppError(reason)
+          ? reason
+          : {
+              code: "IPC_ERROR",
+              message: messages.settings.saveError,
+              details: null,
+            },
+      );
+    }
+  }
+
   return (
     <>
       <PageHeader
-        title="Settings"
-        description="These values are stored in the local SQLite database. Store advertising, donations, updates, and signing are not configured."
+        title={messages.settings.title}
+        description={messages.settings.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -78,7 +113,20 @@ export function SettingsPage() {
       {settings ? (
         <form className="panel form-grid" onSubmit={onSubmit}>
           <div className="field">
-            <label htmlFor="load-mode">Load mode</label>
+            <label htmlFor="ui-language">{messages.settings.language}</label>
+            <select
+              id="ui-language"
+              value={settings.uiLanguage}
+              onChange={(event) => onLanguageChange(event.target.value as UiLanguage)}
+              data-testid="settings-language"
+            >
+              <option value="ru">{messages.settings.languageRu}</option>
+              <option value="en">{messages.settings.languageEn}</option>
+            </select>
+            <p className="muted">{messages.settings.languageHelp}</p>
+          </div>
+          <div className="field">
+            <label htmlFor="load-mode">{messages.settings.loadMode}</label>
             <select
               id="load-mode"
               value={settings.loadMode}
@@ -97,7 +145,9 @@ export function SettingsPage() {
             </select>
           </div>
           <div className="field">
-            <label htmlFor="history-session-limit">History session limit</label>
+            <label htmlFor="history-session-limit">
+              {messages.settings.historySessionLimit}
+            </label>
             <input
               id="history-session-limit"
               type="number"
@@ -113,7 +163,7 @@ export function SettingsPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="history-max-age">History maximum age, days</label>
+            <label htmlFor="history-max-age">{messages.settings.historyMaxAge}</label>
             <input
               id="history-max-age"
               type="number"
@@ -129,7 +179,7 @@ export function SettingsPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="hide-store">Hide store block</label>
+            <label htmlFor="hide-store">{messages.settings.hideStore}</label>
             <select
               id="hide-store"
               value={settings.hideStoreBlock ? "true" : "false"}
@@ -140,19 +190,19 @@ export function SettingsPage() {
                 })
               }
             >
-              <option value="true">Hidden</option>
-              <option value="false">Allowed when a shop URL exists</option>
+              <option value="true">{messages.settings.hideStoreHidden}</option>
+              <option value="false">{messages.settings.hideStoreAllowed}</option>
             </select>
           </div>
           <div className="actions">
             <button className="button" type="submit" disabled={saving}>
-              Save settings
+              {messages.settings.save}
             </button>
             {status ? <span className="status-text">{status}</span> : null}
           </div>
         </form>
       ) : error ? null : (
-        <p className="muted">Loading settings…</p>
+        <p className="muted">{messages.settings.loading}</p>
       )}
     </>
   );

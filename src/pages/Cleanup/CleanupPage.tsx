@@ -1,6 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
+import type { Messages } from "../../i18n/messages";
 import {
   executeCleanupPreview,
   getCleanupCategories,
@@ -14,40 +16,54 @@ import {
   type CleanupResult,
 } from "../../types/ipc";
 
-const EMPTY_CATEGORIES: CleanupCategoryPreview[] = [
-  emptyCategory("temporary_files", "Temporary Files", "Removes files whose names end in .tmp or .temp."),
-  emptyCategory(
-    "browser_cache",
-    "Browser Cache",
-    "Removes cache files under a browser cache folder that was actually found.",
-  ),
-  emptyCategory(
-    "application_cache",
-    "Application Cache",
-    "Removes files under a cache folder that was actually found.",
-  ),
-  emptyCategory("logs", "Logs", "Removes files whose names end in .log."),
-  {
-    ...emptyCategory("recycle_bin", "Recycle Bin", "This build does not empty the recycle bin."),
-    limitation: "Recycle Bin cleanup needs the documented Windows APIs and is not performed here.",
-    deletable: false,
-  },
-  emptyCategory(
-    "old_installers",
-    "Old Installers",
-    "Removes installer files whose names end in .msi or .msix.",
-  ),
-  emptyCategory("crash_dumps", "Crash Dumps", "Removes files whose names end in .dmp or .mdmp."),
-  {
-    ...emptyCategory(
-      "temporary_update_files",
-      "Temporary Update Files",
-      "System update files are not deleted by this application.",
+function buildEmptyCategories(messages: Messages): CleanupCategoryPreview[] {
+  return [
+    emptyCategory(
+      "temporary_files",
+      messages.cleanup.catTemporary,
+      messages.cleanup.catTemporaryConsequence,
     ),
-    limitation: "Temporary update files stay listed as not deleted by this application.",
-    deletable: false,
-  },
-];
+    emptyCategory(
+      "browser_cache",
+      messages.cleanup.catBrowser,
+      messages.cleanup.catBrowserConsequence,
+    ),
+    emptyCategory(
+      "application_cache",
+      messages.cleanup.catAppCache,
+      messages.cleanup.catAppCacheConsequence,
+    ),
+    emptyCategory("logs", messages.cleanup.catLogs, messages.cleanup.catLogsConsequence),
+    {
+      ...emptyCategory(
+        "recycle_bin",
+        messages.cleanup.catRecycle,
+        messages.cleanup.catRecycleConsequence,
+      ),
+      limitation: messages.cleanup.catRecycleLimit,
+      deletable: false,
+    },
+    emptyCategory(
+      "old_installers",
+      messages.cleanup.catInstallers,
+      messages.cleanup.catInstallersConsequence,
+    ),
+    emptyCategory(
+      "crash_dumps",
+      messages.cleanup.catDumps,
+      messages.cleanup.catDumpsConsequence,
+    ),
+    {
+      ...emptyCategory(
+        "temporary_update_files",
+        messages.cleanup.catUpdates,
+        messages.cleanup.catUpdatesConsequence,
+      ),
+      limitation: messages.cleanup.catUpdatesLimit,
+      deletable: false,
+    },
+  ];
+}
 
 function emptyCategory(id: string, label: string, consequence: string): CleanupCategoryPreview {
   return {
@@ -64,21 +80,26 @@ function emptyCategory(id: string, label: string, consequence: string): CleanupC
 }
 
 export function CleanupPage() {
+  const { messages, t } = useLocale();
+  const emptyCategories = useMemo(() => buildEmptyCategories(messages), [messages]);
   const [root, setRoot] = useState("");
-  const [categories, setCategories] = useState<CleanupCategoryPreview[]>(EMPTY_CATEGORIES);
+  const [previewCategories, setPreviewCategories] = useState<CleanupCategoryPreview[] | null>(
+    null,
+  );
   const [preview, setPreview] = useState<CleanupPreview | null>(null);
   const [result, setResult] = useState<CleanupResult | null>(null);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
+  const categories = previewCategories ?? emptyCategories;
 
   useEffect(() => {
     let cancelled = false;
     getCleanupCategories()
       .then((value) => {
-        if (!cancelled && value.length > 0) {
-          setCategories(value);
+        if (!cancelled && value.length > 0 && previewCategories === null) {
+          setPreviewCategories(value);
         }
       })
       .catch((reason: unknown) => {
@@ -89,7 +110,7 @@ export function CleanupPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [previewCategories]);
 
   async function onPreview(event: FormEvent) {
     event.preventDefault();
@@ -100,7 +121,7 @@ export function CleanupPage() {
     try {
       const next = await previewCleanupDirectory(root);
       setPreview(next);
-      setCategories(next.categories);
+      setPreviewCategories(next.categories);
       const nextSelected: Record<string, boolean> = {};
       for (const category of next.categories) {
         if (!category.deletable) {
@@ -115,7 +136,7 @@ export function CleanupPage() {
       setError(
         isAppError(reason)
           ? reason
-          : { code: "IPC_ERROR", message: "Cleanup preview could not run.", details: null },
+          : { code: "IPC_ERROR", message: messages.cleanup.previewError, details: null },
       );
     } finally {
       setBusy(false);
@@ -145,8 +166,8 @@ export function CleanupPage() {
   return (
     <>
       <PageHeader
-        title="Cleanup"
-        description="Cleanup shows a preview first: count, size, location, category, and consequence. Deletion uses only confirmed paths."
+        title={messages.cleanup.title}
+        description={messages.cleanup.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -155,31 +176,38 @@ export function CleanupPage() {
       ) : null}
       <form className="panel form-grid" onSubmit={onPreview}>
         <div className="field">
-          <label htmlFor="cleanup-root">Directory path</label>
+          <label htmlFor="cleanup-root">{messages.common.directoryPath}</label>
           <input
             id="cleanup-root"
             value={root}
             onChange={(event) => setRoot(event.target.value)}
-            placeholder="/absolute/path"
+            placeholder={messages.common.pathPlaceholder}
             autoComplete="off"
           />
         </div>
         <div className="actions">
           <button className="button" type="submit" disabled={busy || root.trim() === ""}>
-            Preview directory
+            {messages.cleanup.preview}
           </button>
         </div>
       </form>
       <section className="panel" style={{ marginTop: 16 }}>
         {categories.every((category) => category.fileCount === 0) && !preview ? (
-          <EmptyState detail="Categories stay empty until a real directory preview finds files. No junk sizes are estimated." />
+          <EmptyState detail={messages.cleanup.emptyDetail} />
         ) : null}
         <ul className="note-list">
           {categories.map((category) => (
             <li key={category.id}>
-              {category.label}: {category.fileCount} files, {category.totalBytes} bytes
-              {category.location ? `, location ${category.location}` : ""}. {category.consequence}
-              {category.limitation ? ` ${category.limitation}` : ""}
+              {t(messages.cleanup.categoryLine, {
+                label: category.label,
+                count: category.fileCount,
+                bytes: category.totalBytes,
+                location: category.location
+                  ? t(messages.cleanup.location, { path: category.location })
+                  : "",
+                consequence: category.consequence,
+                limitation: category.limitation ? ` ${category.limitation}` : "",
+              })}
               {category.files.length > 0 ? (
                 <ul>
                   {category.files.map((file) => (
@@ -218,7 +246,7 @@ export function CleanupPage() {
                 checked={confirmed}
                 onChange={(event) => setConfirmed(event.target.checked)}
               />{" "}
-              I confirm deletion of the selected preview paths
+              {messages.cleanup.confirmDelete}
             </label>
             <button
               className="button"
@@ -226,14 +254,17 @@ export function CleanupPage() {
               disabled={!confirmed || selectedCount === 0}
               onClick={onExecute}
             >
-              Delete selected paths
+              {messages.cleanup.deleteSelected}
             </button>
           </div>
         ) : null}
         {result ? (
           <p className="status-text">
-            Deleted {result.filesDeleted} files, {result.bytesFreed} bytes. Failed{" "}
-            {result.filesFailed}.
+            {t(messages.cleanup.resultLine, {
+              deleted: result.filesDeleted,
+              bytes: result.bytesFreed,
+              failed: result.filesFailed,
+            })}
           </p>
         ) : null}
       </section>

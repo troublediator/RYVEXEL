@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { FileTable } from "../../components/FileTable";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
 import {
   cancelScan,
   getDiskAnalysis,
@@ -26,6 +27,7 @@ import {
 type FileSort = "size" | "modified" | "name";
 
 export function DiskAnalyzerPage() {
+  const { messages, t } = useLocale();
   const [root, setRoot] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [analysis, setAnalysis] = useState<DiskAnalysisResponse | null>(null);
@@ -138,7 +140,7 @@ export function DiskAnalyzerPage() {
       setError(
         isAppError(reason)
           ? reason
-          : { code: "IPC_ERROR", message: "Directory analysis could not start.", details: null },
+          : { code: "IPC_ERROR", message: messages.disk.startError, details: null },
       );
     }
   }
@@ -159,8 +161,8 @@ export function DiskAnalyzerPage() {
   return (
     <>
       <PageHeader
-        title="Disk Analyzer"
-        description="Analyze one selected directory. Mounted filesystems below are read from this host. Walked file sizes come only from that walk."
+        title={messages.disk.title}
+        description={messages.disk.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -168,7 +170,7 @@ export function DiskAnalyzerPage() {
         </div>
       ) : null}
       <section className="panel" style={{ marginBottom: 16 }}>
-        <h2>Mounted filesystems</h2>
+        <h2>{messages.disk.mountsTitle}</h2>
         {mounts ? (
           <>
             <p className="muted">{mounts.hostLabel}</p>
@@ -178,7 +180,7 @@ export function DiskAnalyzerPage() {
               ))}
             </ul>
             {mounts.filesystems.length === 0 ? (
-              <p className="muted">No mounted filesystem sizes are available from this host.</p>
+              <p className="muted">{messages.disk.mountsEmpty}</p>
             ) : (
               <ul className="note-list">
                 {mounts.filesystems.map((item) => (
@@ -188,32 +190,37 @@ export function DiskAnalyzerPage() {
                       type="button"
                       onClick={() => setRoot(item.mountPath)}
                     >
-                      Use {item.mountPath}
+                      {t(messages.disk.useMount, { path: item.mountPath })}
                     </button>{" "}
-                    {item.filesystem}: {item.totalBytes - item.freeBytes} used, {item.freeBytes} free of {item.totalBytes} bytes
+                    {t(messages.disk.mountUsed, {
+                      fs: item.filesystem,
+                      used: item.totalBytes - item.freeBytes,
+                      free: item.freeBytes,
+                      total: item.totalBytes,
+                    })}
                   </li>
                 ))}
               </ul>
             )}
           </>
         ) : (
-          <p className="muted">Mounted filesystems have not been read. No drive letters are shown.</p>
+          <p className="muted">{messages.disk.mountsLoading}</p>
         )}
       </section>
       <form className="panel form-grid" onSubmit={onAnalyze}>
         <div className="field">
-          <label htmlFor="disk-root">Directory path</label>
+          <label htmlFor="disk-root">{messages.common.directoryPath}</label>
           <input
             id="disk-root"
             value={root}
             onChange={(event) => setRoot(event.target.value)}
-            placeholder="/absolute/path"
+            placeholder={messages.common.pathPlaceholder}
             autoComplete="off"
           />
         </div>
         <div className="actions">
           <button className="button" type="submit" disabled={busy || root.trim() === ""}>
-            Analyze directory
+            {messages.disk.analyze}
           </button>
           <button
             className="button secondary"
@@ -221,7 +228,7 @@ export function DiskAnalyzerPage() {
             disabled={!busy || !sessionId}
             onClick={() => sessionId && pauseScan(sessionId)}
           >
-            Pause
+            {messages.common.pause}
           </button>
           <button
             className="button secondary"
@@ -242,41 +249,38 @@ export function DiskAnalyzerPage() {
               });
             }}
           >
-            Resume
+            {messages.common.resume}
           </button>
           <button className="button secondary" type="button" onClick={onCancel} disabled={!busy && !paused}>
-            Cancel
+            {messages.common.cancel}
           </button>
         </div>
         {busy ? (
-          <p className="status-text">Walking {progressPath || root}</p>
+          <p className="status-text">{t(messages.disk.walking, { path: progressPath || root })}</p>
         ) : null}
         {paused ? (
-          <p className="status-text">Scan paused. A checkpoint was saved, and Resume continues from that checkpoint.</p>
+          <p className="status-text">{messages.disk.paused}</p>
         ) : null}
       </form>
       <div style={{ marginTop: 16 }}>
         {analysis ? (
           <section className="panel">
             <p>
-              Session {analysis.session.status}: {analysis.session.filesChecked} files checked,{" "}
-              {analysis.session.filesSkipped} skipped.
+              {t(messages.disk.sessionLine, {
+                status: analysis.session.status,
+                checked: analysis.session.filesChecked,
+                skipped: analysis.session.filesSkipped,
+              })}
             </p>
-            <p>Total size of checked files: {analysis.totalBytes} bytes.</p>
+            <p>{t(messages.disk.totalSize, { bytes: analysis.totalBytes })}</p>
             <p>
-              Allocated size:{" "}
               {analysis.allocatedBytes === null
-                ? "not available for every file"
-                : `${analysis.allocatedBytes} bytes`}
+                ? messages.disk.allocatedMissing
+                : t(messages.disk.allocated, { bytes: analysis.allocatedBytes })}
             </p>
-            <p className="muted">
-              The local detector is present. This directory walk does not classify files as threats. Security Scanner stores detection results separately. An empty indicator database is not a clean-machine result.
-            </p>
-            <h2>Folder navigation</h2>
-            <p className="muted">
-              Drill into stored folder totals from this walk. Back returns one level. This does not
-              invent folders that were not part of the walk. Use still fills the analyze path field.
-            </p>
+            <p className="muted">{messages.disk.detectorNote}</p>
+            <h2>{messages.disk.folderNav}</h2>
+            <p className="muted">{messages.disk.folderNavHelp}</p>
             <div className="actions" style={{ flexWrap: "wrap", marginBottom: 8 }}>
               <button
                 className="button secondary"
@@ -284,7 +288,7 @@ export function DiskAnalyzerPage() {
                 disabled={browsePath === null}
                 onClick={() => setBrowsePath(parentBrowsePath(browsePath))}
               >
-                Back
+                {messages.disk.back}
               </button>
               <button
                 className="button secondary"
@@ -292,17 +296,19 @@ export function DiskAnalyzerPage() {
                 disabled={browsePath === null}
                 onClick={() => setBrowsePath(null)}
               >
-                Walk root
+                {messages.disk.walkRoot}
               </button>
               <span className="muted">
-                Current folder: {browsePath ?? "(entire walk result)"}
+                {t(messages.disk.currentFolder, {
+                  path: browsePath ?? messages.disk.entireWalk,
+                })}
               </span>
             </div>
             {foldersForBrowse(analysis.largestFolders, browsePath).length === 0 ? (
               <p className="muted">
                 {browsePath
-                  ? "No further stored child folders under this path."
-                  : "No checked files are stored for this walk."}
+                  ? messages.disk.noChildFolders
+                  : messages.disk.noCheckedFiles}
               </p>
             ) : (
               <ul className="note-list">
@@ -313,35 +319,35 @@ export function DiskAnalyzerPage() {
                       type="button"
                       onClick={() => setBrowsePath(folder.path)}
                     >
-                      Open {folder.path}
+                      {t(messages.disk.openFolder, { path: folder.path })}
                     </button>{" "}
                     <button
                       className="button secondary"
                       type="button"
                       onClick={() => setRoot(folder.path)}
                     >
-                      Use for analyze
+                      {messages.disk.useForAnalyze}
                     </button>{" "}
-                    {fileCountLabel(folder.fileCount)}, {folder.sizeBytes} bytes
+                    {fileCountLabel(folder.fileCount, messages)}, {folder.sizeBytes} bytes
                   </li>
                 ))}
               </ul>
             )}
-            <h2>Size by extension</h2>
+            <h2>{messages.disk.byExtension}</h2>
             {analysis.typeTotals.length === 0 ? (
-              <p className="muted">No checked files are stored for this walk.</p>
+              <p className="muted">{messages.disk.noCheckedFiles}</p>
             ) : (
               <ul className="note-list">
                 {analysis.typeTotals.map((item) => (
                   <li key={item.extension}>
-                    {item.extension}: {fileCountLabel(item.fileCount)}, {item.sizeBytes} bytes
+                    {item.extension}: {fileCountLabel(item.fileCount, messages)}, {item.sizeBytes} bytes
                   </li>
                 ))}
               </ul>
             )}
             <div className="form-grid">
               <div className="field">
-                <label htmlFor="disk-file-search">Search listed files and duplicates</label>
+                <label htmlFor="disk-file-search">{messages.disk.searchFiles}</label>
                 <input
                   id="disk-file-search"
                   value={fileQuery}
@@ -350,46 +356,43 @@ export function DiskAnalyzerPage() {
                 />
               </div>
               <div className="field">
-                <label htmlFor="disk-file-sort">Sort listed files</label>
+                <label htmlFor="disk-file-sort">{messages.disk.sortFiles}</label>
                 <select
                   id="disk-file-sort"
                   value={fileSort}
                   onChange={(event) => setFileSort(event.target.value as FileSort)}
                 >
-                  <option value="size">Size</option>
-                  <option value="modified">Modified time</option>
-                  <option value="name">Name</option>
+                  <option value="size">{messages.disk.sortSize}</option>
+                  <option value="modified">{messages.disk.sortModified}</option>
+                  <option value="name">{messages.disk.sortName}</option>
                 </select>
               </div>
             </div>
-            <h2>Duplicates</h2>
-            <p className="muted">
-              Groups use size, then SHA-256. Hard links that share one identity do not add wasted
-              bytes. This page does not delete duplicate files. Search and the current folder filter
-              both apply. Reclaimable bytes are the sum of wasted bytes across listed groups; nothing
-              is deleted automatically.
-            </p>
+            <h2>{messages.disk.duplicates}</h2>
+            <p className="muted">{messages.disk.duplicatesHelp}</p>
             {analysis.duplicates.length === 0 ? (
-              <p className="muted">No duplicate groups were found in this walk.</p>
+              <p className="muted">{messages.disk.noDuplicates}</p>
             ) : (
               <DuplicateGroups
                 groups={duplicatesForBrowse(analysis.duplicates, browsePath)}
                 query={fileQuery}
               />
             )}
-            <h2>Largest files</h2>
+            <h2>{messages.disk.largestFiles}</h2>
             <p className="muted">
-              The table lists {analysis.listedFileCount} of {analysis.storedFileCount} stored paths,
-              largest first. Search, sort, and the current folder filter apply to those listed paths.
+              {t(messages.disk.largestFilesHelp, {
+                listed: analysis.listedFileCount,
+                stored: analysis.storedFileCount,
+              })}
             </p>
             {visibleFiles(
               filesForBrowse(analysis.files, browsePath),
               fileQuery,
               fileSort,
             ).length === 0 && filesForBrowse(analysis.files, browsePath).length > 0 ? (
-              <p className="muted">No listed files matched the current search.</p>
+              <p className="muted">{messages.disk.noSearchMatch}</p>
             ) : filesForBrowse(analysis.files, browsePath).length === 0 ? (
-              <p className="muted">No listed files are under the current folder filter.</p>
+              <p className="muted">{messages.disk.noFilesInFolder}</p>
             ) : (
               <FileTable
                 files={visibleFiles(
@@ -399,19 +402,19 @@ export function DiskAnalyzerPage() {
                 )}
               />
             )}
-            <h2>Application groups</h2>
+            <h2>{messages.disk.appGroups}</h2>
             <GroupingResults grouping={analysis.grouping} />
           </section>
         ) : (
-          <EmptyState detail="Enter an absolute directory path to walk real files. No drive sizes are shown until that walk finishes." />
+          <EmptyState detail={messages.disk.emptyDetail} />
         )}
       </div>
     </>
   );
 }
 
-function fileCountLabel(count: number): string {
-  return count === 1 ? "1 file" : `${count} files`;
+function fileCountLabel(count: number, messages: { disk: { fileLabel: string; filesLabel: string } }): string {
+  return count === 1 ? messages.disk.fileLabel : messages.disk.filesLabel.replace("{count}", String(count));
 }
 
 function normalizeBrowse(path: string): string {
@@ -501,6 +504,7 @@ function DuplicateGroups({
   groups: DuplicateGroupRecord[];
   query: string;
 }) {
+  const { messages, t } = useLocale();
   const needle = query.trim().toLowerCase();
   const visible = needle
     ? groups.filter(
@@ -511,7 +515,7 @@ function DuplicateGroups({
     : groups;
 
   if (visible.length === 0) {
-    return <p className="muted">No duplicate groups matched the current search.</p>;
+    return <p className="muted">{messages.disk.noDuplicatesMatch}</p>;
   }
 
   const reclaimable = visible.reduce((sum, group) => sum + group.wastedBytes, 0);
@@ -519,16 +523,19 @@ function DuplicateGroups({
   return (
     <>
       <p>
-        {visible.length} group{visible.length === 1 ? "" : "s"}, reclaimable {reclaimable} bytes
-        across the listed groups.
+        {t(messages.disk.groupsLine, { count: visible.length, bytes: reclaimable })}
       </p>
       <ul className="note-list">
         {visible.map((group) => (
           <li key={group.id}>
             <p>
-              {group.members.length} paths, {group.sizeBytes} bytes each, wasted {group.wastedBytes}{" "}
-              bytes
-              {group.hardlinkOnly ? " (hard links only)" : ""}. SHA-256 {group.sha256.slice(0, 12)}…
+              {t(messages.disk.groupPaths, {
+                members: group.members.length,
+                size: group.sizeBytes,
+                wasted: group.wastedBytes,
+                hardlink: group.hardlinkOnly ? messages.disk.hardlinkOnly : "",
+                hash: group.sha256.slice(0, 12),
+              })}
             </p>
             <ul className="note-list">
               {group.members.map((path) => (
@@ -545,22 +552,27 @@ function DuplicateGroups({
 }
 
 function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["grouping"] }) {
+  const { messages, t } = useLocale();
   if (!grouping) {
     return (
-      <p className="muted">
-        Grouping has not been stored for this session. No application groups are invented.
-      </p>
+      <p className="muted">{messages.disk.groupingMissing}</p>
     );
   }
 
   return (
     <>
       <p className="muted">
-        Application records used: {grouping.applicationRecordCount}. Inclusion threshold:{" "}
-        {grouping.threshold}. A name match alone does not merge files.
+        {t(messages.disk.groupingSummary, {
+          count: grouping.applicationRecordCount,
+          threshold: grouping.threshold,
+        })}
       </p>
       {grouping.unavailableSignals.length > 0 ? (
-        <p className="muted">Unavailable signals: {grouping.unavailableSignals.join(", ")}.</p>
+        <p className="muted">
+          {t(messages.disk.unavailableSignals, {
+            signals: grouping.unavailableSignals.join(", "),
+          })}
+        </p>
       ) : null}
       {grouping.notes.length > 0 ? (
         <ul className="note-list">
@@ -570,23 +582,32 @@ function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["groupin
         </ul>
       ) : null}
       {grouping.groups.length === 0 ? (
-        <p className="muted">No application groups were formed from the available signals.</p>
+        <p className="muted">{messages.disk.noGroups}</p>
       ) : (
         <ul className="note-list">
           {grouping.groups.map((group) => (
             <li key={group.applicationId}>
               <p>
-                {group.displayName}: {group.members.length} files, {group.totalBytes} bytes,
-                group confidence {group.confidence.toFixed(2)}
-                {group.primaryPath ? `, primary path ${group.primaryPath}` : ""}. Config{" "}
-                {group.configBytes}, cache {group.cacheBytes}, logs {group.logBytes}.
+                {t(messages.disk.groupSummary, {
+                  name: group.displayName,
+                  members: group.members.length,
+                  bytes: group.totalBytes,
+                  confidence: group.confidence.toFixed(2),
+                  primary: group.primaryPath ? `, primary path ${group.primaryPath}` : "",
+                  config: group.configBytes,
+                  cache: group.cacheBytes,
+                  logs: group.logBytes,
+                })}
               </p>
               <ul className="note-list">
                 {group.members.map((member) => (
                   <li key={member.path}>
-                    <span className="path-cell">{member.path}</span> — confidence{" "}
-                    {member.confidence.toFixed(2)}, {member.sizeBytes} bytes
-                    {member.signalsJson ? `. Signals: ${member.signalsJson}` : ""}
+                    {t(messages.disk.memberLine, {
+                      path: member.path,
+                      confidence: member.confidence.toFixed(2),
+                      bytes: member.sizeBytes,
+                      signals: member.signalsJson ? `. Signals: ${member.signalsJson}` : "",
+                    })}
                   </li>
                 ))}
               </ul>
@@ -596,16 +617,18 @@ function GroupingResults({ grouping }: { grouping: DiskAnalysisResponse["groupin
       )}
       {grouping.possibleLinks.length > 0 ? (
         <>
-          <h2>Possible links, not included</h2>
-          <p className="muted">
-            These paths stay out of group totals. They are not auto-merged.
-          </p>
+          <h2>{messages.disk.possibleLinks}</h2>
+          <p className="muted">{messages.disk.possibleLinksHelp}</p>
           <ul className="note-list">
             {grouping.possibleLinks.map((link) => (
               <li key={`${link.applicationId}:${link.path}`}>
-                <span className="path-cell">{link.path}</span> → {link.applicationName}: confidence{" "}
-                {link.confidence.toFixed(2)}. {link.reason}
-                {link.signalsJson ? ` Signals: ${link.signalsJson}` : ""}
+                {t(messages.disk.possibleLinkLine, {
+                  path: link.path,
+                  name: link.applicationName,
+                  confidence: link.confidence.toFixed(2),
+                  reason: link.reason,
+                  signals: link.signalsJson ? ` Signals: ${link.signalsJson}` : "",
+                })}
               </li>
             ))}
           </ul>

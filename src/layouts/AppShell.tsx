@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
 import { NAV_ITEMS } from "../app/navigation";
+import { useLocale } from "../i18n/LocaleContext";
 
 const ICONS = {
   "/": LayoutDashboard,
@@ -25,14 +26,16 @@ const ICONS = {
 } as const;
 
 export function AppShell() {
+  const { messages } = useLocale();
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-name">RYVEXEL</div>
-          <div className="brand-note">Working name · Foundation</div>
+          <div className="brand-note">{messages.brandNote}</div>
         </div>
-        <nav className="nav-list" aria-label="Main">
+        <nav className="nav-list" aria-label={messages.navAria}>
           {NAV_ITEMS.map((item) => {
             const Icon = ICONS[item.to as keyof typeof ICONS];
             return (
@@ -46,19 +49,17 @@ export function AppShell() {
                 data-testid={item.testId}
               >
                 <Icon size={16} aria-hidden="true" />
-                {item.label}
+                {messages.nav[item.labelKey]}
               </NavLink>
             );
           })}
         </nav>
-        <div className="sidebar-foot">
-          Store advertising stays hidden until a shop URL and text are provided.
-        </div>
+        <div className="sidebar-foot">{messages.sidebarStore}</div>
       </aside>
       <div className="main">
         <div className="topbar">
-          <div className="topbar-title">Local desktop shell</div>
-          <div className="topbar-title">No network required</div>
+          <div className="topbar-title">{messages.topbarShell}</div>
+          <div className="topbar-title">{messages.topbarOffline}</div>
         </div>
         <main className="content">
           <Outlet />

@@ -4,7 +4,14 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../../app/App";
 
-const updateSettings = vi.fn(async (patch) => patch);
+const updateSettings = vi.fn(async (patch: Record<string, unknown>) => ({
+  loadMode: "balanced",
+  historySessionLimit: 50,
+  historyMaxAgeDays: 90,
+  hideStoreBlock: true,
+  uiLanguage: "en",
+  ...patch,
+}));
 
 vi.mock("../../services/ipc", () => ({
   getSystemOverview: () =>
@@ -25,8 +32,9 @@ vi.mock("../../services/ipc", () => ({
       historySessionLimit: 50,
       historyMaxAgeDays: 90,
       hideStoreBlock: true,
+      uiLanguage: "en",
     }),
-  updateSettings: (patch: unknown) => updateSettings(patch),
+  updateSettings: (patch: unknown) => updateSettings(patch as Record<string, unknown>),
   getLatestDiskAnalysis: () => Promise.resolve(null),
   getLatestScan: () => Promise.resolve(null),
 }));
@@ -46,5 +54,23 @@ describe("settings", () => {
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     expect(updateSettings).toHaveBeenCalled();
     expect(await screen.findByText("Settings saved to the local database.")).toBeInTheDocument();
+  });
+
+  it("switches the interface language and persists uiLanguage", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={["/settings"]}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const language = await screen.findByTestId("settings-language");
+    expect(language).toHaveValue("en");
+    await user.selectOptions(language, "ru");
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ uiLanguage: "ru" }),
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "Настройки" })).toBeInTheDocument();
+    expect(screen.getByTestId("nav-dashboard")).toHaveTextContent("Обзор");
   });
 });

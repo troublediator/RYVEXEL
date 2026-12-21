@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
 import {
   getApplicationInventory,
   listApplicationResiduals,
@@ -14,6 +15,7 @@ import {
 } from "../../types/ipc";
 
 export function ApplicationManagerPage() {
+  const { messages, t } = useLocale();
   const [inventory, setInventory] = useState<ApplicationInventory | null>(null);
   const [residuals, setResiduals] = useState<ResidualListing | null>(null);
   const [error, setError] = useState<AppError | null>(null);
@@ -60,10 +62,7 @@ export function ApplicationManagerPage() {
 
   return (
     <>
-      <PageHeader
-        title="Application Manager"
-        description="Installed applications are shown only from stored uninstall records. This page does not run an uninstaller."
-      />
+      <PageHeader title={messages.apps.title} description={messages.apps.description} />
       {error ? (
         <div className="error-banner" role="alert">
           {error.message}
@@ -84,25 +83,30 @@ export function ApplicationManagerPage() {
               onClick={onRefresh}
               disabled={!inventory.uninstallSourcesAvailable}
             >
-              Read uninstall records
+              {messages.apps.readUninstall}
             </button>
           </div>
           {inventory.apps.length === 0 ? (
-            <EmptyState detail="No installed applications are stored. This page does not list sample programs." />
+            <EmptyState detail={messages.apps.emptyApps} />
           ) : (
             <ul className="note-list">
               {inventory.apps.map((app) => (
                 <li key={app.id}>
-                  {app.name}
-                  {app.publisher ? `, ${app.publisher}` : ""}
-                  {app.version ? `, ${app.version}` : ""}. Source {app.source}.
-                  {app.installLocation ? ` Location ${app.installLocation}.` : " No install location."}
+                  {t(messages.apps.appLine, {
+                    name: app.name,
+                    publisher: app.publisher ? `, ${app.publisher}` : "",
+                    version: app.version ? `, ${app.version}` : "",
+                    source: app.source,
+                    location: app.installLocation
+                      ? ` Location ${app.installLocation}.`
+                      : messages.apps.noInstallLocation,
+                  })}
                   <button
                     className="button secondary"
                     type="button"
                     onClick={() => onResiduals(app.id)}
                   >
-                    List residual paths
+                    {messages.apps.listResiduals}
                   </button>
                 </li>
               ))}
@@ -110,18 +114,18 @@ export function ApplicationManagerPage() {
           )}
         </section>
       ) : error ? null : (
-        <EmptyState detail="Application inventory has not been loaded. No sample programs are shown." />
+        <EmptyState detail={messages.apps.loadingDetail} />
       )}
       {residuals ? (
         <section className="panel" style={{ marginTop: 16 }}>
-          <h2>Residual paths for {residuals.appName}</h2>
+          <h2>{t(messages.apps.residualsTitle, { name: residuals.appName })}</h2>
           <ul className="note-list">
             {residuals.notes.map((note) => (
               <li key={note}>{note}</li>
             ))}
           </ul>
           {residuals.paths.length === 0 ? (
-            <p className="muted">No residual paths were listed.</p>
+            <p className="muted">{messages.apps.noResiduals}</p>
           ) : (
             <ul className="note-list">
               {residuals.paths.map((path) => (

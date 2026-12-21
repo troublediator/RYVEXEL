@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
 import {
   deleteQuarantineItem,
   listQuarantineItems,
@@ -11,6 +12,7 @@ import {
 import { isAppError, type AppError, type QuarantineItem } from "../../types/ipc";
 
 export function QuarantinePage() {
+  const { messages, t } = useLocale();
   const [path, setPath] = useState("");
   const [reason, setReason] = useState("");
   const [confirmQuarantine, setConfirmQuarantine] = useState(false);
@@ -64,7 +66,11 @@ export function QuarantinePage() {
       setError(
         isAppError(reasonValue)
           ? reasonValue
-          : { code: "IPC_ERROR", message: "The file was not quarantined.", details: null },
+          : {
+              code: "IPC_ERROR",
+              message: messages.quarantine.quarantineError,
+              details: null,
+            },
       );
     } finally {
       setBusy(false);
@@ -115,8 +121,8 @@ export function QuarantinePage() {
   return (
     <>
       <PageHeader
-        title="Quarantine"
-        description="Quarantine copies a file, verifies SHA-256, and removes the original only after the copy matches and you confirm."
+        title={messages.quarantine.title}
+        description={messages.quarantine.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -125,7 +131,7 @@ export function QuarantinePage() {
       ) : null}
       <form className="panel form-grid" onSubmit={onQuarantine}>
         <div className="field">
-          <label htmlFor="quarantine-path">File path</label>
+          <label htmlFor="quarantine-path">{messages.quarantine.filePath}</label>
           <input
             id="quarantine-path"
             value={path}
@@ -135,7 +141,7 @@ export function QuarantinePage() {
           />
         </div>
         <div className="field">
-          <label htmlFor="quarantine-reason">Reason</label>
+          <label htmlFor="quarantine-reason">{messages.quarantine.reason}</label>
           <input
             id="quarantine-reason"
             value={reason}
@@ -149,7 +155,7 @@ export function QuarantinePage() {
             checked={confirmQuarantine}
             onChange={(event) => setConfirmQuarantine(event.target.checked)}
           />{" "}
-          I confirm the original file may be removed after a verified quarantine copy exists
+          {messages.quarantine.confirmQuarantine}
         </label>
         <div className="actions">
           <button
@@ -159,7 +165,7 @@ export function QuarantinePage() {
               busy || path.trim() === "" || reason.trim() === "" || !confirmQuarantine
             }
           >
-            Quarantine file
+            {messages.quarantine.quarantineFile}
           </button>
         </div>
       </form>
@@ -172,28 +178,37 @@ export function QuarantinePage() {
       ) : null}
       <div style={{ marginTop: 16 }}>
         {items.length === 0 ? (
-          <EmptyState detail="No files are in quarantine. This page does not list sample items." />
+          <EmptyState detail={messages.quarantine.emptyDetail} />
         ) : (
           <section className="panel">
             {storePath ? (
-              <p className="muted">Quarantine store directory: {storePath}</p>
+              <p className="muted">
+                {t(messages.quarantine.storeDir, { path: storePath })}
+              </p>
             ) : null}
             <ul className="note-list">
               {items.map((item) => (
                 <li key={item.id}>
                   <div>
-                    {item.originalPath} — {item.reason}. Hash {item.sha256}. Status {item.status}.
-                    Time {item.quarantinedAt}.
+                    {t(messages.quarantine.itemLine, {
+                      path: item.originalPath,
+                      reason: item.reason,
+                      hash: item.sha256,
+                      status: item.status,
+                      time: item.quarantinedAt,
+                    })}
                   </div>
-                  <p className="muted path-cell">Stored copy: {item.storedPath}</p>
+                  <p className="muted path-cell">
+                    {t(messages.quarantine.storedCopy, { path: item.storedPath })}
+                  </p>
                   <p className="muted">
-                    Original removed: {item.originalRemoved ? "yes" : "no"}. Isolation complete:{" "}
-                    {item.isolationComplete ? "yes" : "no"}.
+                    {t(messages.quarantine.originalRemoved, {
+                      removed: item.originalRemoved ? messages.yes : messages.no,
+                      isolated: item.isolationComplete ? messages.yes : messages.no,
+                    })}
                   </p>
                   {!item.isolationComplete ? (
-                    <p className="muted">
-                      Isolation is not complete. The original file is still present.
-                    </p>
+                    <p className="muted">{messages.quarantine.isolationIncomplete}</p>
                   ) : null}
                   {item.status === "quarantined" || item.status === "integrity_failed" ? (
                     <div className="actions" style={{ marginTop: 8, flexWrap: "wrap" }}>
@@ -202,7 +217,7 @@ export function QuarantinePage() {
                         type="button"
                         onClick={() => onVerify(item)}
                       >
-                        Check integrity
+                        {messages.quarantine.checkIntegrity}
                       </button>
                       {item.status === "quarantined" ? (
                         <>
@@ -217,7 +232,7 @@ export function QuarantinePage() {
                                 }))
                               }
                             />{" "}
-                            I confirm restore
+                            {messages.quarantine.confirmRestore}
                           </label>
                           <label>
                             <input
@@ -230,7 +245,7 @@ export function QuarantinePage() {
                                 }))
                               }
                             />{" "}
-                            I confirm overwrite if the original path is occupied
+                            {messages.quarantine.confirmOverwrite}
                           </label>
                           <button
                             className="button secondary"
@@ -238,13 +253,11 @@ export function QuarantinePage() {
                             disabled={confirmRestore[item.id] !== true}
                             onClick={() => onRestore(item)}
                           >
-                            Restore
+                            {messages.quarantine.restore}
                           </button>
                         </>
                       ) : (
-                        <p className="muted">
-                          Restore is blocked because the stored copy no longer matches the recorded hash.
-                        </p>
+                        <p className="muted">{messages.quarantine.restoreBlocked}</p>
                       )}
                       <label>
                         <input
@@ -257,7 +270,7 @@ export function QuarantinePage() {
                             }))
                           }
                         />{" "}
-                        I confirm permanent deletion
+                        {messages.quarantine.confirmDelete}
                       </label>
                       <button
                         className="button secondary"
@@ -265,7 +278,7 @@ export function QuarantinePage() {
                         disabled={confirmDelete[item.id] !== true}
                         onClick={() => onDelete(item)}
                       >
-                        Delete permanently
+                        {messages.quarantine.deletePermanently}
                       </button>
                     </div>
                   ) : null}

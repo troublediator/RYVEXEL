@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
 import { getHistory } from "../../services/ipc";
 import { isAppError, type AppError, type HistorySnapshot } from "../../types/ipc";
 
 export function HistoryPage() {
+  const { messages, t } = useLocale();
   const [history, setHistory] = useState<HistorySnapshot | null>(null);
   const [error, setError] = useState<AppError | null>(null);
 
@@ -36,8 +38,8 @@ export function HistoryPage() {
   return (
     <>
       <PageHeader
-        title="History"
-        description="Scan, detection, cleanup, and quarantine history is read from the local database, within the saved retention limits."
+        title={messages.history.title}
+        description={messages.history.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -47,8 +49,10 @@ export function HistoryPage() {
       {history ? (
         <>
           <p className="muted">
-            Session limit {history.limits.sessionLimit}. Maximum age {history.limits.maxAgeDays}{" "}
-            days.
+            {t(messages.history.limitsLine, {
+              sessions: history.limits.sessionLimit,
+              days: history.limits.maxAgeDays,
+            })}
           </p>
           <ul className="note-list">
             {history.notes.map((note) => (
@@ -56,64 +60,83 @@ export function HistoryPage() {
             ))}
           </ul>
           {empty ? (
-            <EmptyState detail="The local database has no scan, detection, cleanup, or quarantine records in the current retention window. An empty database is not displayed as a completed scan." />
+            <EmptyState detail={messages.history.emptyDetail} />
           ) : (
             <>
-              <HistorySection title="Scans">
+              <HistorySection title={messages.history.scans}>
                 {history.sessions.length === 0 ? (
-                  <p className="muted">No stored scan sessions are in this window.</p>
+                  <p className="muted">{messages.history.noScans}</p>
                 ) : (
                   <ul className="note-list">
                     {history.sessions.map((session) => (
                       <li key={session.id}>
-                        {session.kind} {session.status}: {session.filesChecked} checked,{" "}
-                        {session.filesSkipped} skipped, started {session.startedAt}
-                        {session.errorMessage ? `. ${session.errorMessage}` : ""}
+                        {t(messages.history.scanLine, {
+                          kind: session.kind,
+                          status: session.status,
+                          checked: session.filesChecked,
+                          skipped: session.filesSkipped,
+                          started: session.startedAt,
+                          error: session.errorMessage ? `. ${session.errorMessage}` : "",
+                        })}
                       </li>
                     ))}
                   </ul>
                 )}
               </HistorySection>
-              <HistorySection title="Detections">
+              <HistorySection title={messages.history.detections}>
                 {history.detections.length === 0 ? (
-                  <p className="muted">No stored detections are in this window.</p>
+                  <p className="muted">{messages.history.noDetections}</p>
                 ) : (
                   <ul className="note-list">
                     {history.detections.map((detection) => (
                       <li key={detection.id}>
-                        {detection.wording} {detection.path}. Severity {detection.severity},
-                        confidence {detection.confidence}.
+                        {t(messages.history.detectionLine, {
+                          wording: detection.wording,
+                          path: detection.path,
+                          severity: detection.severity,
+                          confidence: detection.confidence,
+                        })}
                       </li>
                     ))}
                   </ul>
                 )}
               </HistorySection>
-              <HistorySection title="Cleanup">
+              <HistorySection title={messages.history.cleanup}>
                 {history.cleanups.length === 0 ? (
-                  <p className="muted">No stored cleanup records are in this window.</p>
+                  <p className="muted">{messages.history.noCleanups}</p>
                 ) : (
                   <ul className="note-list">
                     {history.cleanups.map((cleanup) => (
                       <li key={cleanup.id}>
-                        {cleanup.category} {cleanup.status}, started {cleanup.startedAt}
-                        {cleanup.filesDeleted === null
-                          ? ""
-                          : `, deleted ${cleanup.filesDeleted}`}
-                        {cleanup.bytesFreed === null ? "" : `, ${cleanup.bytesFreed} bytes`}
+                        {t(messages.history.cleanupLine, {
+                          category: cleanup.category,
+                          status: cleanup.status,
+                          started: cleanup.startedAt,
+                          deleted:
+                            cleanup.filesDeleted === null
+                              ? ""
+                              : `, deleted ${cleanup.filesDeleted}`,
+                          bytes:
+                            cleanup.bytesFreed === null ? "" : `, ${cleanup.bytesFreed} bytes`,
+                        })}
                       </li>
                     ))}
                   </ul>
                 )}
               </HistorySection>
-              <HistorySection title="Quarantine">
+              <HistorySection title={messages.history.quarantine}>
                 {history.quarantines.length === 0 ? (
-                  <p className="muted">No stored quarantine records are in this window.</p>
+                  <p className="muted">{messages.history.noQuarantines}</p>
                 ) : (
                   <ul className="note-list">
                     {history.quarantines.map((item) => (
                       <li key={item.id}>
-                        {item.originalPath} — {item.reason}. Status {item.status}. Time{" "}
-                        {item.quarantinedAt}.
+                        {t(messages.history.quarantineLine, {
+                          path: item.originalPath,
+                          reason: item.reason,
+                          status: item.status,
+                          time: item.quarantinedAt,
+                        })}
                       </li>
                     ))}
                   </ul>
@@ -123,7 +146,7 @@ export function HistoryPage() {
           )}
         </>
       ) : error ? null : (
-        <EmptyState detail="History has not been loaded. No sample sessions are shown." />
+        <EmptyState detail={messages.history.loadingDetail} />
       )}
     </>
   );
