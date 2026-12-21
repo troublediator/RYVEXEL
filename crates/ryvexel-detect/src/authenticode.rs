@@ -81,11 +81,17 @@ fn windows_verify(path: &Path) -> SignatureReport {
             publisher: None,
             reason: "WinVerifyTrust reported a trusted signature. Publisher extraction is not implemented in this slice.".into(),
         },
-        status if status == (0x800B0100u32 as i32) => SignatureReport {
-            state: SignatureState::Unsigned,
-            publisher: None,
-            reason: "WinVerifyTrust reported that the file is not signed. Absence of a signature is not a detection.".into(),
-        },
+        status
+            if status == (0x800B0100u32 as i32)
+                || status == (0x800B0003u32 as i32)
+                || status == (0x800B0001u32 as i32) =>
+        {
+            SignatureReport {
+                state: SignatureState::Unsigned,
+                publisher: None,
+                reason: "WinVerifyTrust reported that the file is not signed, or that the file form has no Authenticode subject. Absence of a signature is not a detection.".into(),
+            }
+        }
         other => SignatureReport {
             state: SignatureState::Invalid,
             publisher: None,
