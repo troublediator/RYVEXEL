@@ -44,8 +44,8 @@ pub fn collect_metadata(path: &Path, metadata: &Metadata) -> CollectedMetadata {
         created_at_fs: metadata.created().ok().and_then(format_system_time),
         modified_at_fs: metadata.modified().ok().and_then(format_system_time),
         accessed_at_fs: metadata.accessed().ok().and_then(format_system_time),
-        identity: file_identity(metadata),
-        hardlink_count: hardlink_count(metadata),
+        identity: file_identity(path, metadata),
+        hardlink_count: hardlink_count(path, metadata),
         is_dir: metadata.is_dir(),
         is_symlink: metadata.file_type().is_symlink(),
     }
@@ -69,7 +69,7 @@ fn allocated_bytes(_metadata: &Metadata) -> Option<u64> {
 }
 
 #[cfg(unix)]
-fn file_identity(metadata: &Metadata) -> Option<FileIdentity> {
+fn file_identity(_path: &Path, metadata: &Metadata) -> Option<FileIdentity> {
     use std::os::unix::fs::MetadataExt;
     Some(FileIdentity {
         volume: metadata.dev().to_string(),
@@ -77,18 +77,57 @@ fn file_identity(metadata: &Metadata) -> Option<FileIdentity> {
     })
 }
 
-#[cfg(not(unix))]
-fn file_identity(_metadata: &Metadata) -> Option<FileIdentity> {
+#[cfg(windows)]
+fn file_identity(path: &Path, _metadata: &Metadata) -> Option<FileIdentity> {
+    let info = windows_handle_info(path)?;
+    let index = ((info.nFileIndexHigh as u64) << 32) | u64::from(info.nFileIndexLow);
+    Some(FileIdentity {
+        volume: info.dwVolumeSerialNumber.to_string(),
+        index: index.to_string(),
+    })
+}
+
+#[cfg(not(any(unix, windows)))]
+fn file_identity(_path: &Path, _metadata: &Metadata) -> Option<FileIdentity> {
     None
 }
 
 #[cfg(unix)]
-fn hardlink_count(metadata: &Metadata) -> Option<u64> {
+fn hardlink_count(_path: &Path, metadata: &Metadata) -> Option<u64> {
     use std::os::unix::fs::MetadataExt;
     Some(metadata.nlink())
 }
 
-#[cfg(not(unix))]
-fn hardlink_count(_metadata: &Metadata) -> Option<u64> {
+#[cfg(windows)]
+fn hardlink_count(path: &Path, _metadata: &Metadata) -> Option<u64> {
+    windows_handle_info(path).map(|info| u64::from(info.nNumberOfLinks))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn hardlink_count(_path: &Path, _metadata: &Metadata) -> Option<u64> {
     None
+}
+
+#[cfg(windows)]
+fn windows_handle_info(
+    path: &Path,
+) -> Option<windows::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use std::fs::OpenOptions;
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
+    };
+
+    let file = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+        .open(path)
+        .ok()?;
+    let handle = HANDLE(file.as_raw_handle());
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(handle, &mut info) }.ok()?;
+    Some(info)
 }

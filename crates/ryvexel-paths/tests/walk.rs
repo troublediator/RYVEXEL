@@ -1,6 +1,5 @@
 use std::fs::{self, File};
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -68,8 +67,8 @@ fn symlink_is_skipped_and_does_not_loop() {
     let root = dir.path();
     fs::create_dir(root.join("real")).unwrap();
     write_file(&root.join("real").join("keep.txt"), b"keep");
-    std::os::unix::fs::symlink(root, root.join("loop")).unwrap();
-    std::os::unix::fs::symlink(root.join("real").join("keep.txt"), root.join("file-link")).unwrap();
+    symlink_dir(root, &root.join("loop"));
+    symlink_file(&root.join("real").join("keep.txt"), &root.join("file-link"));
 
     let cancel = AtomicBool::new(false);
     let skipped = Mutex::new(Vec::new());
@@ -94,8 +93,11 @@ fn symlink_is_skipped_and_does_not_loop() {
         .all(|item| item.skip_reason.as_deref() == Some("symlink_not_followed")));
 }
 
+#[cfg(unix)]
 #[test]
 fn inaccessible_directory_increments_skip_count() {
+    use std::os::unix::fs::PermissionsExt;
+
     if libc_geteuid() == 0 {
         return;
     }
@@ -301,6 +303,21 @@ fn sha256_matches_known_digest() {
     );
 }
 
+fn symlink_dir(original: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(original, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(original, link).unwrap();
+}
+
+fn symlink_file(original: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(original, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(original, link).unwrap();
+}
+
+#[cfg(unix)]
 fn libc_geteuid() -> u32 {
     std::fs::read_to_string("/proc/self/status")
         .ok()

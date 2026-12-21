@@ -22,8 +22,15 @@ fn accepts_a_real_temp_file_and_rejects_a_symlink() {
     assert!(validate_existing_file(file.to_str().unwrap()).is_ok());
 
     let link = dir.path().join("link.txt");
-    std::os::unix::fs::symlink(&file, &link).unwrap();
+    symlink_file(&file, &link);
     assert!(validate_existing_file(link.to_str().unwrap()).is_err());
+}
+
+fn symlink_file(original: &std::path::Path, link: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(original, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(original, link).unwrap();
 }
 
 #[test]

@@ -170,12 +170,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn linux_process_list_includes_this_process_and_leaves_windows_sources_empty() {
+    fn process_list_matches_this_host_and_leaves_windows_sources_empty() {
         let snapshot = snapshot().unwrap();
-        assert_eq!(snapshot.host_label, "This host (Linux)");
-        assert_eq!(snapshot.process_source, "available");
-        let pid = std::process::id() as i32;
-        assert!(snapshot.processes.iter().any(|process| process.pid == pid));
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(snapshot.host_label, "This host (Linux)");
+            assert_eq!(snapshot.process_source, "available");
+            let pid = std::process::id() as i32;
+            assert!(snapshot.processes.iter().any(|process| process.pid == pid));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            assert_eq!(snapshot.process_source, "unavailable");
+            assert!(snapshot.processes.is_empty());
+        }
         assert!(!snapshot.startup.available);
         assert!(snapshot.startup.rows.is_empty());
         assert!(!snapshot.services.available);

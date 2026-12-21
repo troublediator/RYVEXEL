@@ -559,19 +559,40 @@ mod tests {
     fn parent_symlink_into_protected_location_is_rejected() {
         let fixture = tempfile::tempdir().unwrap();
         let alias = fixture.path().join("alias");
-        std::os::unix::fs::symlink("/etc", &alias).unwrap();
+        let protected_root = protected_fixture_root();
+        symlink_dir(&protected_root, &alias);
         let db_path = fixture.path().join("appdata").join("ryvexel.sqlite");
         std::fs::create_dir_all(db_path.parent().unwrap()).unwrap();
         let db = Database::open(&db_path).unwrap();
         let db_path = db_path.to_string_lossy().into_owned();
-        let protected_child = std::fs::read_dir("/etc")
+        let protected_child = std::fs::read_dir(&protected_root)
             .unwrap()
             .filter_map(|entry| entry.ok())
             .find(|entry| entry.path().is_dir())
             .map(|entry| entry.file_name())
-            .expect("this host has a directory under /etc");
+            .expect("this host has a directory under the protected root");
         let target = alias.join(protected_child);
         assert!(preview_cleanup(&db, &db_path, target.to_str().unwrap()).is_err());
+    }
+
+    fn protected_fixture_root() -> std::path::PathBuf {
+        #[cfg(unix)]
+        {
+            std::path::PathBuf::from("/etc")
+        }
+        #[cfg(windows)]
+        {
+            std::env::var_os("WINDIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"))
+        }
+    }
+
+    fn symlink_dir(original: &std::path::Path, link: &std::path::Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(original, link).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(original, link).unwrap();
     }
 
     #[test]

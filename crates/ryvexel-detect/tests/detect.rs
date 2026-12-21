@@ -37,13 +37,22 @@ fn shipped_indicator_database_is_empty_and_uninstalled() {
 }
 
 #[test]
-fn linux_authenticode_is_unavailable() {
+fn authenticode_does_not_claim_a_signature_that_was_not_checked() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("sample.bin");
     fs::write(&path, b"not a signed file").unwrap();
     let report = verify_authenticode(&path);
-    assert_eq!(report.state, SignatureState::Unavailable);
-    assert!(report.reason.contains("WinVerifyTrust"));
+    #[cfg(not(windows))]
+    {
+        assert_eq!(report.state, SignatureState::Unavailable);
+        assert!(report.reason.contains("WinVerifyTrust"));
+    }
+    #[cfg(windows)]
+    {
+        assert_eq!(report.state, SignatureState::Unsigned);
+        assert!(report.reason.contains("WinVerifyTrust"));
+        assert!(!report.reason.to_ascii_lowercase().contains("virus"));
+    }
 }
 
 #[test]

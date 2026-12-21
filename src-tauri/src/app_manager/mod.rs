@@ -282,7 +282,7 @@ mod windows_registry {
             RegOpenKeyExW(
                 hive,
                 PCWSTR(wide.as_ptr()),
-                0,
+                None,
                 KEY_READ | KEY_WOW64_64KEY,
                 &mut key,
             )
@@ -299,10 +299,10 @@ mod windows_registry {
                 RegEnumKeyExW(
                     key,
                     index,
-                    PWSTR(name.as_mut_ptr()),
+                    Some(PWSTR(name.as_mut_ptr())),
                     &mut name_len,
                     None,
-                    PWSTR::null(),
+                    None,
                     None,
                     None,
                 )
@@ -339,7 +339,7 @@ mod windows_registry {
             RegOpenKeyExW(
                 parent,
                 PCWSTR(wide_name.as_ptr()),
-                0,
+                None,
                 KEY_READ | KEY_WOW64_64KEY,
                 &mut key,
             )
