@@ -319,6 +319,38 @@ export type CleanupResult = {
   failedPaths: string[];
 };
 
+export type InstalledAppRecord = {
+  id: string;
+  source: string;
+  name: string;
+  publisher: string | null;
+  version: string | null;
+  installLocation: string | null;
+  uninstallCommand: string | null;
+  estimatedSizeBytes: number | null;
+  appType: string | null;
+};
+
+export type ApplicationInventory = {
+  hostLabel: string;
+  uninstallSourcesAvailable: boolean;
+  appxAvailable: boolean;
+  apps: InstalledAppRecord[];
+  notes: string[];
+  uninstallEnabled: boolean;
+  residualDeleteEnabled: boolean;
+};
+
+export type ResidualListing = {
+  appId: string;
+  appName: string;
+  installLocation: string | null;
+  sessionId: string | null;
+  paths: string[];
+  notes: string[];
+  deleted: boolean;
+};
+
 export function isAppError(value: unknown): value is AppError {
   if (typeof value !== "object" || value === null) {
     return false;

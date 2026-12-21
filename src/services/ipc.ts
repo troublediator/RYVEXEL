@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   isAppError,
   type AppError,
+  type ApplicationInventory,
   type AppSettings,
   type CleanupCategoryPreview,
   type CleanupPreview,
@@ -11,6 +12,7 @@ import {
   type HistorySnapshot,
   type MountedFilesystemList,
   type ProgressPayload,
+  type ResidualListing,
   type QuarantineItem,
   type QuarantineList,
   type ScanResultsResponse,
@@ -80,6 +82,18 @@ export function getHistory(): Promise<HistorySnapshot> {
 
 export function getSystemMonitor(): Promise<SystemMonitorSnapshot> {
   return call<SystemMonitorSnapshot>("get_system_monitor");
+}
+
+export function getApplicationInventory(): Promise<ApplicationInventory> {
+  return call<ApplicationInventory>("get_application_inventory");
+}
+
+export function refreshApplicationInventory(): Promise<ApplicationInventory> {
+  return call<ApplicationInventory>("refresh_application_inventory");
+}
+
+export function listApplicationResiduals(appId: string): Promise<ResidualListing> {
+  return call<ResidualListing>("list_application_residuals", { request: { appId } });
 }
 
 export function startScan(root: string): Promise<{ sessionId: string }> {

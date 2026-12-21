@@ -15,6 +15,8 @@ pub struct InstalledAppRecord {
     pub version: Option<String>,
     pub install_location: Option<String>,
     pub uninstall_command: Option<String>,
+    pub estimated_size_bytes: Option<i64>,
+    pub app_type: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -25,6 +27,7 @@ pub struct InstalledAppInsert {
     pub version: Option<String>,
     pub install_location: Option<String>,
     pub uninstall_command: Option<String>,
+    pub estimated_size_bytes: Option<i64>,
     pub app_type: Option<String>,
 }
 
@@ -93,7 +96,7 @@ impl Database {
             "INSERT INTO installed_apps (
                 id, source, name, publisher, version, install_location, uninstall_command,
                 estimated_size_bytes, app_type, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, ?9)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 id,
                 app.source,
@@ -102,6 +105,7 @@ impl Database {
                 app.version,
                 app.install_location,
                 app.uninstall_command,
+                app.estimated_size_bytes,
                 app.app_type,
                 crate::utc_now()
             ],
@@ -109,9 +113,38 @@ impl Database {
         Ok(id)
     }
 
+    pub fn replace_installed_apps(&self, apps: &[InstalledAppInsert]) -> Result<(), DbError> {
+        let tx = self.connection().unchecked_transaction()?;
+        tx.execute("DELETE FROM installed_apps", [])?;
+        let updated_at = crate::utc_now();
+        for app in apps {
+            tx.execute(
+                "INSERT INTO installed_apps (
+                    id, source, name, publisher, version, install_location, uninstall_command,
+                    estimated_size_bytes, app_type, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    Uuid::new_v4().to_string(),
+                    app.source,
+                    app.name,
+                    app.publisher,
+                    app.version,
+                    app.install_location,
+                    app.uninstall_command,
+                    app.estimated_size_bytes,
+                    app.app_type,
+                    updated_at
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn list_installed_apps(&self) -> Result<Vec<InstalledAppRecord>, DbError> {
         let mut stmt = self.connection().prepare(
-            "SELECT id, source, name, publisher, version, install_location, uninstall_command
+            "SELECT id, source, name, publisher, version, install_location, uninstall_command,
+                    estimated_size_bytes, app_type
              FROM installed_apps
              ORDER BY name ASC",
         )?;
@@ -124,9 +157,36 @@ impl Database {
                 version: row.get(4)?,
                 install_location: row.get(5)?,
                 uninstall_command: row.get(6)?,
+                estimated_size_bytes: row.get(7)?,
+                app_type: row.get(8)?,
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    pub fn installed_app(&self, id: &str) -> Result<Option<InstalledAppRecord>, DbError> {
+        let mut stmt = self.connection().prepare(
+            "SELECT id, source, name, publisher, version, install_location, uninstall_command,
+                    estimated_size_bytes, app_type
+             FROM installed_apps
+             WHERE id = ?1",
+        )?;
+        let record = stmt
+            .query_row(params![id], |row| {
+                Ok(InstalledAppRecord {
+                    id: row.get(0)?,
+                    source: row.get(1)?,
+                    name: row.get(2)?,
+                    publisher: row.get(3)?,
+                    version: row.get(4)?,
+                    install_location: row.get(5)?,
+                    uninstall_command: row.get(6)?,
+                    estimated_size_bytes: row.get(7)?,
+                    app_type: row.get(8)?,
+                })
+            })
+            .optional()?;
+        Ok(record)
     }
 
     pub fn list_session_group_files(

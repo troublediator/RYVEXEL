@@ -72,6 +72,21 @@ vi.mock("../services/ipc", () => ({
       quarantines: [],
       notes: ["This page lists only records stored in the local database."],
     }),
+  getApplicationInventory: () =>
+    Promise.resolve({
+      hostLabel: "This host (Linux)",
+      uninstallSourcesAvailable: false,
+      appxAvailable: false,
+      apps: [],
+      notes: [
+        "Windows uninstall sources are unavailable on this host: HKLM Uninstall, HKCU Uninstall, and WOW6432Node were not read. No installed applications are invented.",
+        "This page does not run an uninstaller.",
+      ],
+      uninstallEnabled: false,
+      residualDeleteEnabled: false,
+    }),
+  refreshApplicationInventory: () => Promise.reject({ code: "UNAVAILABLE", message: "unavailable", details: null }),
+  listApplicationResiduals: () => Promise.resolve({ appId: "", appName: "", installLocation: null, sessionId: null, paths: [], notes: [], deleted: false }),
   getSystemMonitor: () =>
     Promise.resolve({
       hostLabel: "This host (Linux)",
@@ -175,6 +190,15 @@ describe("navigation", () => {
     renderApp("/system-monitor");
     expect(await screen.findByText(/This host \(Linux\)/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /kill|end process|stop process/i })).not.toBeInTheDocument();
+  });
+
+  it("does not invent installed applications on this host", async () => {
+    renderApp("/application-manager");
+    expect(await screen.findByText(/Windows uninstall sources are unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText(/does not list sample programs/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^uninstall$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/World of Tanks/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read uninstall records" })).toBeDisabled();
   });
 
   it("does not invent application groups before a real walk", async () => {

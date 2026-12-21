@@ -14,6 +14,7 @@ fn application_groups_persist_members_and_sizes() {
             version: None,
             install_location: Some("/games/World_of_Tanks".into()),
             uninstall_command: None,
+            estimated_size_bytes: None,
             app_type: Some("game".into()),
         })
         .unwrap();

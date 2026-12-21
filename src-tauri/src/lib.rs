@@ -76,6 +76,9 @@ pub fn run() {
             commands::history::get_history,
             commands::history::get_system_monitor,
             commands::overview::list_mounted_filesystems,
+            commands::apps::get_application_inventory,
+            commands::apps::refresh_application_inventory,
+            commands::apps::list_application_residuals,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RYVEXEL");
@@ -240,6 +243,7 @@ mod tests {
             version: None,
             install_location: Some(install.to_string_lossy().into_owned()),
             uninstall_command: None,
+            estimated_size_bytes: None,
             app_type: Some("game".into()),
         })
         .unwrap();
