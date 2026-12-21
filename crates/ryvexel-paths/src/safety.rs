@@ -149,14 +149,15 @@ fn protected_roots() -> Vec<PathBuf> {
         roots.push(profile.join("Pictures"));
         roots.push(profile.join("Videos"));
         roots.push(profile.join("Music"));
-    } else {
-        roots.push(PathBuf::from("C:\\Users\\Public\\Documents"));
-        roots.push(PathBuf::from("C:\\Users\\Public\\Pictures"));
-        roots.push(PathBuf::from("C:\\Users\\Public\\Videos"));
-        roots.push(PathBuf::from("C:\\Users\\Public\\Music"));
-        roots.push(PathBuf::from("C:\\Users\\Public\\Desktop"));
-        roots.push(PathBuf::from("C:\\Users\\Public\\Downloads"));
     }
+    // Always protect Public media folders (and when USERPROFILE is unset these
+    // also stand in for the usual user-data roots in tests and CI).
+    roots.push(PathBuf::from("C:\\Users\\Public\\Documents"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Pictures"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Videos"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Music"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Desktop"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Downloads"));
     roots
 }
 
