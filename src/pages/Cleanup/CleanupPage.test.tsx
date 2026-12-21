@@ -3,13 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CleanupPage } from "./CleanupPage";
 
-const executeCleanupPreview = vi.fn(async () => ({
-  previewId: "preview-1",
-  filesDeleted: 1,
-  filesFailed: 0,
-  bytesFreed: 12,
-  failedPaths: [],
-}));
+const executeCleanupPreview = vi.fn();
 
 vi.mock("../../services/ipc", () => ({
   getCleanupCategories: () => Promise.resolve([]),
@@ -32,17 +26,25 @@ vi.mock("../../services/ipc", () => ({
       ],
       notes: ["Preview lists only files found under the selected directory."],
     }),
-  executeCleanupPreview: (...args: unknown[]) => executeCleanupPreview(...args),
+  executeCleanupPreview: (...args: [string, string[], boolean]) =>
+    executeCleanupPreview(...args),
 }));
 
 describe("CleanupPage", () => {
   afterEach(() => {
     cleanup();
-    executeCleanupPreview.mockClear();
+    executeCleanupPreview.mockReset();
   });
 
   it("keeps delete disabled until the confirm checkbox is checked", async () => {
     const user = userEvent.setup();
+    executeCleanupPreview.mockResolvedValue({
+      previewId: "preview-1",
+      filesDeleted: 1,
+      filesFailed: 0,
+      bytesFreed: 12,
+      failedPaths: [],
+    });
     render(<CleanupPage />);
 
     const root = await screen.findByLabelText("Directory path");
