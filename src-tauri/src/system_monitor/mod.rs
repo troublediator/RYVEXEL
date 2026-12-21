@@ -267,8 +267,8 @@ fn process_working_set(process: windows::Win32::Foundation::HANDLE) -> Option<i6
     unsafe {
         let mut counters = PROCESS_MEMORY_COUNTERS::default();
         counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-        // windows crate returns Result here; map to Option for the helper.
-        if K32GetProcessMemoryInfo(process, &mut counters, counters.cb).is_err() {
+        // This Win32 helper returns BOOL in the windows crate used here.
+        if !K32GetProcessMemoryInfo(process, &mut counters, counters.cb).as_bool() {
             return None;
         }
         Some(counters.WorkingSetSize as i64)

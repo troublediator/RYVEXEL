@@ -2,9 +2,7 @@
 //! Missing Windows sources stay unavailable. Nothing here stops a process or
 //! changes a startup item, service, or scheduled task.
 
-#[cfg(not(windows))]
 use std::collections::BTreeMap;
-#[cfg(not(windows))]
 use std::fs;
 use std::path::{Path, PathBuf};
 
