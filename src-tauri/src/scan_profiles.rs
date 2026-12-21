@@ -350,6 +350,7 @@ mod tests {
             assert!(!profile.roots.is_empty(), "{kind} found no existing root");
             for root in &profile.roots {
                 assert!(Path::new(&root.path).is_dir(), "{}", root.path);
+                #[cfg(target_os = "linux")]
                 assert!(!looks_like_drive_letter(&root.path), "{}", root.path);
             }
             assert!(profile
@@ -369,6 +370,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn looks_like_drive_letter(value: &str) -> bool {
         let bytes = value.as_bytes();
         bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
