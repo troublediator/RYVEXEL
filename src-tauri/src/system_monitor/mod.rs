@@ -20,6 +20,7 @@ pub struct ProcessRecord {
     pub cpu_percent: Option<f64>,
     pub publisher: Option<String>,
     pub signature: Option<String>,
+    pub started_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -72,6 +73,8 @@ fn host_label() -> String {
 #[cfg(target_os = "linux")]
 fn linux_processes() -> Result<Vec<ProcessRecord>, AppError> {
     let mut processes = Vec::new();
+    let boot_time = linux_boot_time();
+    let ticks = clock_ticks();
     let entries = std::fs::read_dir("/proc").map_err(|err| {
         AppError::new(
             "PATH_IO_ERROR",
@@ -87,7 +90,7 @@ fn linux_processes() -> Result<Vec<ProcessRecord>, AppError> {
         let Ok(pid) = name.parse::<i32>() else {
             continue;
         };
-        if let Some(record) = read_linux_process(pid) {
+        if let Some(record) = read_linux_process(pid, boot_time, ticks) {
             processes.push(record);
         }
     }
@@ -96,7 +99,7 @@ fn linux_processes() -> Result<Vec<ProcessRecord>, AppError> {
 }
 
 #[cfg(target_os = "linux")]
-fn read_linux_process(pid: i32) -> Option<ProcessRecord> {
+fn read_linux_process(pid: i32, boot_time: Option<i64>, ticks: Option<i64>) -> Option<ProcessRecord> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let name = parse_stat_name(&stat)?;
     let parent_pid = parse_stat_parent(&stat);
@@ -106,6 +109,12 @@ fn read_linux_process(pid: i32) -> Option<ProcessRecord> {
     let executable_path = std::fs::read_link(format!("/proc/{pid}/exe"))
         .ok()
         .map(|path| path.to_string_lossy().into_owned());
+    let started_at = match (boot_time, ticks, parse_stat_start_ticks(&stat)) {
+        (Some(boot), Some(ticks), Some(start_ticks)) if ticks > 0 => {
+            format_unix_seconds(boot.saturating_add((start_ticks / ticks as u64) as i64))
+        }
+        _ => None,
+    };
     Some(ProcessRecord {
         pid,
         name,
@@ -115,7 +124,37 @@ fn read_linux_process(pid: i32) -> Option<ProcessRecord> {
         cpu_percent: None,
         publisher: None,
         signature: None,
+        started_at,
     })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_boot_time() -> Option<i64> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    for line in stat.lines() {
+        let Some(rest) = line.strip_prefix("btime ") else {
+            continue;
+        };
+        return rest.trim().parse().ok();
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn clock_ticks() -> Option<i64> {
+    let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if ticks > 0 {
+        Some(ticks)
+    } else {
+        None
+    }
+}
+
+fn format_unix_seconds(seconds: i64) -> Option<String> {
+    let stamp = time::OffsetDateTime::from_unix_timestamp(seconds).ok()?;
+    stamp
+        .format(&time::format_description::well_known::Rfc3339)
+        .ok()
 }
 
 fn parse_stat_name(stat: &str) -> Option<String> {
@@ -133,6 +172,12 @@ fn parse_stat_parent(stat: &str) -> Option<i32> {
     let mut fields = rest.split_whitespace();
     let _state = fields.next()?;
     fields.next()?.parse().ok()
+}
+
+fn parse_stat_start_ticks(stat: &str) -> Option<u64> {
+    let end = stat.rfind(')')?;
+    let rest = stat.get(end + 2..)?;
+    rest.split_whitespace().nth(19)?.parse().ok()
 }
 
 fn parse_vm_rss(status: &str) -> Option<i64> {
@@ -158,7 +203,12 @@ mod tests {
             assert_eq!(snapshot.host_label, "This host (Linux)");
             assert_eq!(snapshot.process_source, "available");
             let pid = std::process::id() as i32;
-            assert!(snapshot.processes.iter().any(|process| process.pid == pid));
+            let current = snapshot
+                .processes
+                .iter()
+                .find(|process| process.pid == pid)
+                .expect("current process");
+            assert!(current.started_at.as_deref().is_some_and(|value| value.ends_with('Z')));
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -217,5 +267,12 @@ mod tests {
         let stat = "42 (name with space) S 7 1 1 0";
         assert_eq!(parse_stat_name(stat).as_deref(), Some("name with space"));
         assert_eq!(parse_stat_parent(stat), Some(7));
+        assert_eq!(parse_stat_start_ticks(stat), None);
+    }
+
+    #[test]
+    fn process_stat_parser_reads_start_ticks() {
+        let stat = "42 (name with space) S 7 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 12345";
+        assert_eq!(parse_stat_start_ticks(stat), Some(12345));
     }
 }

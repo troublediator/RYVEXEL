@@ -296,6 +296,7 @@ export type ProcessRecord = {
   cpuPercent: number | null;
   publisher: string | null;
   signature: string | null;
+  startedAt: string | null;
 };
 
 export type SystemMonitorSnapshot = {

@@ -114,6 +114,7 @@ export function SystemMonitorPage() {
                         <th>Memory</th>
                         <th>Path</th>
                         <th>CPU</th>
+                        <th>Started</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -131,6 +132,7 @@ export function SystemMonitorPage() {
                             {process.executablePath ?? "not available"}
                           </td>
                           <td>not measured</td>
+                          <td>{process.startedAt ?? "not available"}</td>
                         </tr>
                       ))}
                     </tbody>
