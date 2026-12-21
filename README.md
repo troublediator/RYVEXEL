@@ -58,7 +58,7 @@ cargo test
 npm run tauri build
 ```
 
-`.github/workflows/windows.yml` runs those npm checks and `cargo test` on `windows-latest`. A workflow result is known only after GitHub reports it.
+`.github/workflows/windows.yml` runs those npm checks and `cargo test` on `windows-latest`. `.github/workflows/windows-release.yml` runs `npm run tauri build` on `windows-latest` and keeps the unsigned installer or executable when that build produces one. A workflow result is known only after GitHub reports it. The Windows build is unsigned.
 
 ## Directory scan pause
 

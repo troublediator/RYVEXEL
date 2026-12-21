@@ -1,0 +1,103 @@
+name: windows-release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install documented Tauri Windows prerequisites
+        shell: pwsh
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vcTools = $null
+          if (Test-Path $vswhere) {
+            $vcTools = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          }
+          if (-not $vcTools) {
+            Write-Host "Microsoft C++ Build Tools were not found. Installing the Visual Studio Build Tools workload Desktop development with C++."
+            choco install visualstudio2022buildtools --yes --no-progress --package-parameters "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --quiet --wait"
+          } else {
+            Write-Host "Microsoft C++ Build Tools are present at $vcTools"
+          }
+          $webview = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
+          if (-not $webview) {
+            Write-Host "WebView2 Runtime was not found. Installing the Evergreen Bootstrapper."
+            $installer = Join-Path $env:TEMP "MicrosoftEdgeWebview2Setup.exe"
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $installer
+            Start-Process -FilePath $installer -ArgumentList "/silent","/install" -Wait
+          } else {
+            Write-Host "WebView2 Runtime is present."
+          }
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Build unsigned Windows bundles
+        run: npm run tauri build
+
+      - name: Collect downloadable files
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "release-artifacts"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $roots = @(
+            (Join-Path $PWD "target\release"),
+            (Join-Path $PWD "src-tauri\target\release")
+          )
+          $copied = @()
+          foreach ($root in $roots) {
+            if (-not (Test-Path $root)) { continue }
+            $exe = Join-Path $root "ryvexel.exe"
+            if (Test-Path $exe) {
+              Copy-Item $exe (Join-Path $out "RYVEXEL.exe") -Force
+              $copied += "RYVEXEL.exe"
+            }
+            $nsis = Join-Path $root "bundle\nsis"
+            if (Test-Path $nsis) {
+              Get-ChildItem $nsis -Filter *.exe | ForEach-Object {
+                Copy-Item $_.FullName (Join-Path $out $_.Name) -Force
+                $copied += $_.Name
+              }
+            }
+            $msi = Join-Path $root "bundle\msi"
+            if (Test-Path $msi) {
+              Get-ChildItem $msi -Filter *.msi | ForEach-Object {
+                Copy-Item $_.FullName (Join-Path $out $_.Name) -Force
+                $copied += $_.Name
+              }
+            }
+          }
+          if ($copied.Count -eq 0) {
+            Write-Error "The Windows build did not produce an installer or RYVEXEL.exe."
+            exit 1
+          }
+          Write-Host "Collected:"
+          $copied | Sort-Object -Unique | ForEach-Object { Write-Host $_ }
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Upload unsigned Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RYVEXEL-windows-unsigned
+          path: release-artifacts/*
+          if-no-files-found: error
