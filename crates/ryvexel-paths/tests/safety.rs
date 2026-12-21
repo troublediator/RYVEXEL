@@ -50,3 +50,11 @@ fn protected_system_locations_are_recognized() {
     assert!(!path_is_within(Path::new("/tmp/other"), dir.path()));
     assert!(path_is_within(Path::new("/tmp/file"), Path::new("/")));
 }
+
+#[test]
+fn windows_protected_locations_match_by_normalized_path() {
+    assert!(is_protected_path(Path::new("C:\\Windows\\System32\\cmd.exe"), &[]));
+    assert!(is_protected_path(Path::new("C:\\Program Files\\WindowsApps\\x"), &[]));
+    assert!(is_protected_path(Path::new("C:\\ProgramData\\Package Cache\\x"), &[]));
+    assert!(!is_protected_path(Path::new("C:\\Users\\someone\\AppData\\Local\\Temp\\a.tmp"), &[]));
+}

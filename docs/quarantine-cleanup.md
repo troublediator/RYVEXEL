@@ -34,6 +34,10 @@ Recycle Bin and Temporary Update Files stay empty and marked as not deleted by t
 
 Deletion requires confirmation. Each path must have been in that preview, must still pass the path check, must stay inside the preview root, and must not be a protected location.
 
+## Protected locations
+
+Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, and `/opt`. Windows protected roots include `Windows`, `System32`, `SysWOW64`, `Program Files`, `Program Files (x86)`, `WindowsApps`, `ProgramData`, and the current profile `Documents`, `Desktop`, and `Downloads` when `USERPROFILE` is set. Cleanup and quarantine refuse those locations.
+
 ## Limits
 
 This pass is verified on Linux with temporary directories. Windows path APIs, recycle-bin emptying, and Windows ACL restriction of the quarantine directory are not verified here.

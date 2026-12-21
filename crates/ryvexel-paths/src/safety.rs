@@ -123,12 +123,27 @@ fn protected_roots() -> Vec<PathBuf> {
         PathBuf::from("/srv"),
     ];
     if let Ok(windir) = std::env::var("WINDIR") {
-        roots.push(PathBuf::from(windir));
+        let windir = PathBuf::from(windir);
+        roots.push(windir.join("System32"));
+        roots.push(windir.join("SysWOW64"));
+        roots.push(windir);
     } else {
+        roots.push(PathBuf::from("C:\\Windows\\System32"));
+        roots.push(PathBuf::from("C:\\Windows\\SysWOW64"));
         roots.push(PathBuf::from("C:\\Windows"));
     }
     roots.push(PathBuf::from("C:\\Program Files"));
     roots.push(PathBuf::from("C:\\Program Files (x86)"));
+    roots.push(PathBuf::from("C:\\Program Files\\WindowsApps"));
+    roots.push(PathBuf::from("C:\\ProgramData"));
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        let profile = PathBuf::from(profile);
+        roots.push(profile.join("Documents"));
+        roots.push(profile.join("Desktop"));
+        roots.push(profile.join("Downloads"));
+    } else {
+        roots.push(PathBuf::from("C:\\Users\\Public\\Documents"));
+    }
     roots
 }
 
