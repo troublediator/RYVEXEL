@@ -18,6 +18,7 @@ import {
   type AppError,
   type DetectedFileRecord,
   type DiskAnalysisResponse,
+  type DiskFolderTotal,
   type DuplicateGroupRecord,
   type MountedFilesystemList,
 } from "../../types/ipc";
@@ -35,6 +36,7 @@ export function DiskAnalyzerPage() {
   const [mounts, setMounts] = useState<MountedFilesystemList | null>(null);
   const [fileQuery, setFileQuery] = useState("");
   const [fileSort, setFileSort] = useState<FileSort>("size");
+  const [browsePath, setBrowsePath] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -62,6 +64,7 @@ export function DiskAnalyzerPage() {
           setAnalysis(value);
           setSessionId(value.session.id);
           setPaused(value.session.status === "paused");
+          setBrowsePath(null);
         }
       })
       .catch((reason: unknown) => {
@@ -128,6 +131,8 @@ export function DiskAnalyzerPage() {
       setSessionId(started.sessionId);
       setPaused(false);
       setBusy(true);
+      setBrowsePath(null);
+      setFileQuery("");
     } catch (reason: unknown) {
       setBusy(false);
       setError(
@@ -267,22 +272,55 @@ export function DiskAnalyzerPage() {
             <p className="muted">
               The local detector is present. This directory walk does not classify files as threats. Security Scanner stores detection results separately. An empty indicator database is not a clean-machine result.
             </p>
-            <h2>Largest folders</h2>
+            <h2>Folder navigation</h2>
             <p className="muted">
-              Folder sizes add the stored size of each checked path in that folder. A hard link is counted at each stored path. Skipped paths are omitted.
+              Drill into stored folder totals from this walk. Back returns one level. This does not
+              invent folders that were not part of the walk. Use still fills the analyze path field.
             </p>
-            {analysis.largestFolders.length === 0 ? (
-              <p className="muted">No checked files are stored for this walk.</p>
+            <div className="actions" style={{ flexWrap: "wrap", marginBottom: 8 }}>
+              <button
+                className="button secondary"
+                type="button"
+                disabled={browsePath === null}
+                onClick={() => setBrowsePath(parentBrowsePath(browsePath))}
+              >
+                Back
+              </button>
+              <button
+                className="button secondary"
+                type="button"
+                disabled={browsePath === null}
+                onClick={() => setBrowsePath(null)}
+              >
+                Walk root
+              </button>
+              <span className="muted">
+                Current folder: {browsePath ?? "(entire walk result)"}
+              </span>
+            </div>
+            {foldersForBrowse(analysis.largestFolders, browsePath).length === 0 ? (
+              <p className="muted">
+                {browsePath
+                  ? "No further stored child folders under this path."
+                  : "No checked files are stored for this walk."}
+              </p>
             ) : (
               <ul className="note-list">
-                {analysis.largestFolders.map((folder) => (
+                {foldersForBrowse(analysis.largestFolders, browsePath).map((folder) => (
                   <li key={folder.path}>
+                    <button
+                      className="button secondary"
+                      type="button"
+                      onClick={() => setBrowsePath(folder.path)}
+                    >
+                      Open {folder.path}
+                    </button>{" "}
                     <button
                       className="button secondary"
                       type="button"
                       onClick={() => setRoot(folder.path)}
                     >
-                      Use {folder.path}
+                      Use for analyze
                     </button>{" "}
                     {fileCountLabel(folder.fileCount)}, {folder.sizeBytes} bytes
                   </li>
@@ -327,23 +365,38 @@ export function DiskAnalyzerPage() {
             <h2>Duplicates</h2>
             <p className="muted">
               Groups use size, then SHA-256. Hard links that share one identity do not add wasted
-              bytes. This page does not delete duplicate files. Search also filters groups by member
-              path or SHA-256.
+              bytes. This page does not delete duplicate files. Search and the current folder filter
+              both apply.
             </p>
             {analysis.duplicates.length === 0 ? (
               <p className="muted">No duplicate groups were found in this walk.</p>
             ) : (
-              <DuplicateGroups groups={analysis.duplicates} query={fileQuery} />
+              <DuplicateGroups
+                groups={duplicatesForBrowse(analysis.duplicates, browsePath)}
+                query={fileQuery}
+              />
             )}
             <h2>Largest files</h2>
             <p className="muted">
               The table lists {analysis.listedFileCount} of {analysis.storedFileCount} stored paths,
-              largest first. Search and sort apply to those listed paths.
+              largest first. Search, sort, and the current folder filter apply to those listed paths.
             </p>
-            {visibleFiles(analysis.files, fileQuery, fileSort).length === 0 && analysis.files.length > 0 ? (
+            {visibleFiles(
+              filesForBrowse(analysis.files, browsePath),
+              fileQuery,
+              fileSort,
+            ).length === 0 && filesForBrowse(analysis.files, browsePath).length > 0 ? (
               <p className="muted">No listed files matched the current search.</p>
+            ) : filesForBrowse(analysis.files, browsePath).length === 0 ? (
+              <p className="muted">No listed files are under the current folder filter.</p>
             ) : (
-              <FileTable files={visibleFiles(analysis.files, fileQuery, fileSort)} />
+              <FileTable
+                files={visibleFiles(
+                  filesForBrowse(analysis.files, browsePath),
+                  fileQuery,
+                  fileSort,
+                )}
+              />
             )}
             <h2>Application groups</h2>
             <GroupingResults grouping={analysis.grouping} />
@@ -358,6 +411,66 @@ export function DiskAnalyzerPage() {
 
 function fileCountLabel(count: number): string {
   return count === 1 ? "1 file" : `${count} files`;
+}
+
+function normalizeBrowse(path: string): string {
+  return path.replace(/\\/g, "/").replace(/\/+$/, "");
+}
+
+function isUnderBrowse(path: string, browsePath: string | null): boolean {
+  if (!browsePath) {
+    return true;
+  }
+  const file = normalizeBrowse(path);
+  const root = normalizeBrowse(browsePath);
+  return file === root || file.startsWith(`${root}/`);
+}
+
+function parentBrowsePath(browsePath: string | null): string | null {
+  if (!browsePath) {
+    return null;
+  }
+  const normalized = normalizeBrowse(browsePath);
+  const index = normalized.lastIndexOf("/");
+  if (index <= 0) {
+    return null;
+  }
+  return normalized.slice(0, index);
+}
+
+function foldersForBrowse(
+  folders: DiskFolderTotal[],
+  browsePath: string | null,
+): DiskFolderTotal[] {
+  if (!browsePath) {
+    return folders;
+  }
+  const root = normalizeBrowse(browsePath);
+  return folders.filter((folder) => {
+    const path = normalizeBrowse(folder.path);
+    if (path === root || !path.startsWith(`${root}/`)) {
+      return false;
+    }
+    const rest = path.slice(root.length + 1);
+    return !rest.includes("/");
+  });
+}
+
+function filesForBrowse(
+  files: DetectedFileRecord[],
+  browsePath: string | null,
+): DetectedFileRecord[] {
+  return files.filter((file) => isUnderBrowse(file.path, browsePath));
+}
+
+function duplicatesForBrowse(
+  groups: DuplicateGroupRecord[],
+  browsePath: string | null,
+): DuplicateGroupRecord[] {
+  if (!browsePath) {
+    return groups;
+  }
+  return groups.filter((group) => group.members.some((path) => isUnderBrowse(path, browsePath)));
 }
 
 function visibleFiles(files: DetectedFileRecord[], query: string, sort: FileSort): DetectedFileRecord[] {
