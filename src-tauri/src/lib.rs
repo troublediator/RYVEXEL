@@ -73,6 +73,7 @@ pub fn run() {
             commands::scan::find_duplicates,
             commands::quarantine::list_quarantine_items,
             commands::quarantine::quarantine_selected_file,
+            commands::quarantine::verify_quarantine_item,
             commands::quarantine::restore_quarantine_item,
             commands::quarantine::delete_quarantine_item,
             commands::quarantine::get_cleanup_categories,

@@ -7,15 +7,17 @@ This slice copies a selected file into the application data directory, verifies 
 1. The path must be absolute, must not contain `..`, and must not be a UNC or device path.
 2. Symbolic links are not followed.
 3. Protected locations, the database directory, and the quarantine store are rejected.
-4. The file is hashed, copied under the record id, and hashed again.
-5. Metadata stores the original path, hash, reason, and time.
-6. The original is removed only after the hashes match.
-7. If the original cannot be removed, the UI reports that isolation is not complete.
-8. Restore rehashes the stored copy. A mismatch sets `integrity_failed` and does not restore.
-9. Restore writes only to the stored original path, after that path is checked again.
-10. An occupied original path is not overwritten unless overwrite is confirmed.
-11. Restore and permanent deletion require confirmation in the UI.
-12. Quarantine files are stored without an execute bit on this Linux host and are not launched.
+4. Quarantine requires an explicit confirmation that the original may be removed after a verified copy exists.
+5. The file is hashed, copied under the record id, and hashed again. The source is re-hashed immediately before delete.
+6. Metadata stores the original path, hash, reason, and time.
+7. The original is removed only after the hashes match and confirmation was given.
+8. If the original cannot be removed, the UI reports that isolation is not complete.
+9. Integrity check rehashes a stored copy without restoring it. A mismatch sets `integrity_failed`.
+10. Restore rehashes the stored copy. A mismatch sets `integrity_failed` and does not restore.
+11. Restore writes only to the stored original path, after that path is checked again.
+12. An occupied original path is not overwritten unless overwrite is confirmed.
+13. Quarantine, restore, and permanent deletion require confirmation in the UI.
+14. Quarantine files are stored without an execute bit on this Linux host and are not launched.
 
 ## Cleanup
 

@@ -6,12 +6,14 @@ import {
   listQuarantineItems,
   quarantineSelectedFile,
   restoreQuarantineItem,
+  verifyQuarantineItem,
 } from "../../services/ipc";
 import { isAppError, type AppError, type QuarantineItem } from "../../types/ipc";
 
 export function QuarantinePage() {
   const [path, setPath] = useState("");
   const [reason, setReason] = useState("");
+  const [confirmQuarantine, setConfirmQuarantine] = useState(false);
   const [items, setItems] = useState<QuarantineItem[]>([]);
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState<AppError | null>(null);
@@ -50,9 +52,10 @@ export function QuarantinePage() {
     setError(null);
     setBusy(true);
     try {
-      await quarantineSelectedFile(path, reason);
+      await quarantineSelectedFile(path, reason, confirmQuarantine);
       setPath("");
       setReason("");
+      setConfirmQuarantine(false);
       await refresh();
     } catch (reasonValue: unknown) {
       setError(
@@ -62,6 +65,19 @@ export function QuarantinePage() {
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function onVerify(item: QuarantineItem) {
+    setError(null);
+    try {
+      await verifyQuarantineItem(item.id);
+      await refresh();
+    } catch (reasonValue: unknown) {
+      if (isAppError(reasonValue)) {
+        setError(reasonValue);
+      }
+      await refresh().catch(() => undefined);
     }
   }
 
@@ -97,7 +113,7 @@ export function QuarantinePage() {
     <>
       <PageHeader
         title="Quarantine"
-        description="Quarantine copies a file, verifies SHA-256, and removes the original only after the copy matches."
+        description="Quarantine copies a file, verifies SHA-256, and removes the original only after the copy matches and you confirm."
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -124,11 +140,21 @@ export function QuarantinePage() {
             autoComplete="off"
           />
         </div>
+        <label>
+          <input
+            type="checkbox"
+            checked={confirmQuarantine}
+            onChange={(event) => setConfirmQuarantine(event.target.checked)}
+          />{" "}
+          I confirm the original file may be removed after a verified quarantine copy exists
+        </label>
         <div className="actions">
           <button
             className="button"
             type="submit"
-            disabled={busy || path.trim() === "" || reason.trim() === ""}
+            disabled={
+              busy || path.trim() === "" || reason.trim() === "" || !confirmQuarantine
+            }
           >
             Quarantine file
           </button>
@@ -160,6 +186,13 @@ export function QuarantinePage() {
                   ) : null}
                   {item.status === "quarantined" || item.status === "integrity_failed" ? (
                     <div className="actions" style={{ marginTop: 8, flexWrap: "wrap" }}>
+                      <button
+                        className="button secondary"
+                        type="button"
+                        onClick={() => onVerify(item)}
+                      >
+                        Check integrity
+                      </button>
                       {item.status === "quarantined" ? (
                         <>
                           <label>

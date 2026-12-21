@@ -7,7 +7,8 @@ use crate::cleanup::{
 };
 use crate::error::AppError;
 use crate::quarantine::{
-    delete_item, list_items, quarantine_file, restore_item, QuarantineItemView, QuarantineList,
+    delete_item, list_items, quarantine_file, restore_item, verify_item_integrity,
+    QuarantineItemView, QuarantineList,
 };
 use crate::state::AppState;
 
@@ -16,6 +17,13 @@ use crate::state::AppState;
 pub struct QuarantineFileRequest {
     pub path: String,
     pub reason: String,
+    pub confirmed: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuarantineIdRequest {
+    pub id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,7 +67,17 @@ pub fn quarantine_selected_file(
         &request.path,
         &request.reason,
         None,
+        request.confirmed,
     )
+}
+
+#[tauri::command]
+pub fn verify_quarantine_item(
+    state: State<AppState>,
+    request: QuarantineIdRequest,
+) -> Result<QuarantineItemView, AppError> {
+    let db = lock_db(&state)?;
+    verify_item_integrity(&db, &state.database_path, &request.id)
 }
 
 #[tauri::command]

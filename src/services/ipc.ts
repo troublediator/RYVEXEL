@@ -151,8 +151,18 @@ export function listQuarantineItems(): Promise<QuarantineList> {
   return call<QuarantineList>("list_quarantine_items");
 }
 
-export function quarantineSelectedFile(path: string, reason: string): Promise<QuarantineItem> {
-  return call<QuarantineItem>("quarantine_selected_file", { request: { path, reason } });
+export function quarantineSelectedFile(
+  path: string,
+  reason: string,
+  confirmed: boolean,
+): Promise<QuarantineItem> {
+  return call<QuarantineItem>("quarantine_selected_file", {
+    request: { path, reason, confirmed },
+  });
+}
+
+export function verifyQuarantineItem(id: string): Promise<QuarantineItem> {
+  return call<QuarantineItem>("verify_quarantine_item", { request: { id } });
 }
 
 export function restoreQuarantineItem(

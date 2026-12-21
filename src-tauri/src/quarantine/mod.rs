@@ -60,7 +60,15 @@ pub fn quarantine_file(
     original_path: &str,
     reason: &str,
     detection_id: Option<&str>,
+    confirmed: bool,
 ) -> Result<QuarantineItemView, AppError> {
+    if !confirmed {
+        return Err(AppError::new(
+            "CONFIRMATION_REQUIRED",
+            "Quarantine requires confirmation that the original file may be removed after a verified copy exists.",
+            None,
+        ));
+    }
     let reason = reason.trim();
     if reason.is_empty() {
         return Err(AppError::invalid_argument(
@@ -110,6 +118,20 @@ pub fn quarantine_file(
         ));
     }
 
+    // Re-hash the source immediately before delete so a concurrent rewrite cannot
+    // leave a mismatched original removed after a matching copy was stored.
+    let source_again = sha256_file(&source, &cancel)
+        .map_err(path_error)?
+        .ok_or_else(|| AppError::new("INTERNAL", "Hashing was cancelled.", None))?;
+    if source_again != copy_hash {
+        let _ = fs::remove_file(&stored);
+        return Err(AppError::new(
+            "HASH_MISMATCH",
+            "The original file changed after the quarantine copy was made. The original was left in place.",
+            None,
+        ));
+    }
+
     let metadata = json!({
         "originalRemoved": false,
         "isolationComplete": false,
@@ -142,6 +164,39 @@ pub fn quarantine_file(
     load_view(db, &id)
 }
 
+pub fn verify_item_integrity(
+    db: &Database,
+    database_path: &str,
+    id: &str,
+) -> Result<QuarantineItemView, AppError> {
+    let item = db
+        .get_quarantine_item(id)?
+        .ok_or_else(|| AppError::invalid_argument("Quarantine item was not found."))?;
+    if item.status != "quarantined" && item.status != "integrity_failed" {
+        return Err(AppError::invalid_argument(
+            "Only a stored quarantine copy can be integrity-checked.",
+        ));
+    }
+    let store = store_dir(database_path);
+    let stored = validate_store_object(&item.stored_path, &store)?;
+    let cancel = AtomicBool::new(false);
+    let current_hash = sha256_file(&stored, &cancel)
+        .map_err(path_error)?
+        .ok_or_else(|| AppError::new("INTERNAL", "Hashing was cancelled.", None))?;
+    if current_hash != item.sha256 {
+        db.update_quarantine_status(id, "integrity_failed", false, false, None)?;
+        return Err(AppError::new(
+            "INTEGRITY_FAILED",
+            "The quarantined copy no longer matches the stored hash.",
+            None,
+        ));
+    }
+    if item.status == "integrity_failed" {
+        db.update_quarantine_status(id, "quarantined", false, false, None)?;
+    }
+    load_view(db, id)
+}
+
 pub fn list_items(db: &Database, database_path: &str) -> Result<QuarantineList, AppError> {
     let store = store_dir(database_path);
     let items = db
@@ -155,7 +210,8 @@ pub fn list_items(db: &Database, database_path: &str) -> Result<QuarantineList, 
         notes: vec![
             "A file is copied and hashed before the original is removed.".into(),
             "If the original could not be removed, isolation is not complete.".into(),
-            "Restore and delete require confirmation. Quarantine files are not executed.".into(),
+            "Quarantine, restore, and permanent delete require confirmation. Quarantine files are not executed.".into(),
+            "Use integrity check to re-verify a stored copy without restoring it.".into(),
         ],
     })
 }
@@ -395,12 +451,25 @@ mod tests {
         let (dir, db, db_path) = setup();
         let source = dir.path().join("sample.bin");
         fs::write(&source, b"synthetic-bytes").unwrap();
+        assert!(
+            quarantine_file(
+                &db,
+                &db_path,
+                source.to_str().unwrap(),
+                "synthetic test file",
+                None,
+                false,
+            )
+            .is_err()
+        );
+        assert!(source.exists());
         let item = quarantine_file(
             &db,
             &db_path,
             source.to_str().unwrap(),
             "synthetic test file",
             None,
+            true,
         )
         .unwrap();
         assert!(!source.exists());
@@ -418,6 +487,8 @@ mod tests {
                 .unwrap(),
             item.id
         );
+        let verified = verify_item_integrity(&db, &db_path, &item.id).unwrap();
+        assert_eq!(verified.status, "quarantined");
     }
 
     #[test]
@@ -431,6 +502,7 @@ mod tests {
             source.to_str().unwrap(),
             "restore test",
             None,
+            true,
         )
         .unwrap();
         assert!(restore_item(&db, &db_path, &item.id, false, false).is_err());
@@ -444,14 +516,37 @@ mod tests {
         let (dir, db, db_path) = setup();
         let source = dir.path().join("tamper.txt");
         fs::write(&source, b"original").unwrap();
-        let item =
-            quarantine_file(&db, &db_path, source.to_str().unwrap(), "tamper test", None).unwrap();
+        let item = quarantine_file(
+            &db,
+            &db_path,
+            source.to_str().unwrap(),
+            "tamper test",
+            None,
+            true,
+        )
+        .unwrap();
         fs::write(&item.stored_path, b"changed").unwrap();
-        let err = restore_item(&db, &db_path, &item.id, true, false).unwrap_err();
-        assert_eq!(err.code, "INTEGRITY_FAILED");
-        assert!(!source.exists());
+        let verify_err = verify_item_integrity(&db, &db_path, &item.id).unwrap_err();
+        assert_eq!(verify_err.code, "INTEGRITY_FAILED");
         let stored = db.get_quarantine_item(&item.id).unwrap().unwrap();
         assert_eq!(stored.status, "integrity_failed");
+        assert!(!source.exists());
+
+        let source2 = dir.path().join("tamper-restore.txt");
+        fs::write(&source2, b"original2").unwrap();
+        let item2 = quarantine_file(
+            &db,
+            &db_path,
+            source2.to_str().unwrap(),
+            "tamper restore test",
+            None,
+            true,
+        )
+        .unwrap();
+        fs::write(&item2.stored_path, b"changed2").unwrap();
+        let err = restore_item(&db, &db_path, &item2.id, true, false).unwrap_err();
+        assert_eq!(err.code, "INTEGRITY_FAILED");
+        assert!(!source2.exists());
     }
 
     #[test]
@@ -459,8 +554,15 @@ mod tests {
         let (dir, db, db_path) = setup();
         let source = dir.path().join("delete-me.txt");
         fs::write(&source, b"delete").unwrap();
-        let item =
-            quarantine_file(&db, &db_path, source.to_str().unwrap(), "delete test", None).unwrap();
+        let item = quarantine_file(
+            &db,
+            &db_path,
+            source.to_str().unwrap(),
+            "delete test",
+            None,
+            true,
+        )
+        .unwrap();
         assert!(delete_item(&db, &db_path, &item.id, false).is_err());
         let deleted = delete_item(&db, &db_path, &item.id, true).unwrap();
         assert_eq!(deleted.status, "deleted");
@@ -470,8 +572,10 @@ mod tests {
     #[test]
     fn rejects_traversal_and_system_paths() {
         let (_dir, db, db_path) = setup();
-        assert!(quarantine_file(&db, &db_path, "/tmp/../etc/passwd", "no", None).is_err());
-        assert!(quarantine_file(&db, &db_path, "/etc/passwd", "no", None).is_err());
+        assert!(
+            quarantine_file(&db, &db_path, "/tmp/../etc/passwd", "no", None, true).is_err()
+        );
+        assert!(quarantine_file(&db, &db_path, "/etc/passwd", "no", None, true).is_err());
     }
 
     #[test]
@@ -479,8 +583,15 @@ mod tests {
         let (dir, db, db_path) = setup();
         let source = dir.path().join("occupied.txt");
         fs::write(&source, b"first").unwrap();
-        let item =
-            quarantine_file(&db, &db_path, source.to_str().unwrap(), "occupy test", None).unwrap();
+        let item = quarantine_file(
+            &db,
+            &db_path,
+            source.to_str().unwrap(),
+            "occupy test",
+            None,
+            true,
+        )
+        .unwrap();
         fs::write(&source, b"blocker").unwrap();
         let err = restore_item(&db, &db_path, &item.id, true, false).unwrap_err();
         assert_eq!(err.code, "PATH_OCCUPIED");
