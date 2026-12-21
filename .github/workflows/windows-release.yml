@@ -52,6 +52,16 @@ jobs:
       - name: npm ci
         run: npm ci
 
+      - name: Frontend checks
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run test
+          npm run build
+
+      - name: Cargo tests
+        run: cargo test --workspace
+
       - name: Build unsigned Windows bundles
         run: npm run tauri build
 

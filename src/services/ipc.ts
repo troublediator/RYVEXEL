@@ -9,6 +9,7 @@ import {
   type CleanupPreview,
   type CleanupResult,
   type DiskAnalysisResponse,
+  type DuplicateGroupRecord,
   type HistorySnapshot,
   type MountedFilesystemList,
   type ProgressPayload,
@@ -145,6 +146,10 @@ export function getLatestDiskAnalysis(): Promise<DiskAnalysisResponse | null> {
 
 export function getLatestScan(): Promise<ScanResultsResponse | null> {
   return call<ScanResultsResponse | null>("get_latest_scan");
+}
+
+export function findDuplicates(sessionId: string): Promise<DuplicateGroupRecord[]> {
+  return call<DuplicateGroupRecord[]>("find_duplicates", { request: { sessionId } });
 }
 
 export function listQuarantineItems(): Promise<QuarantineList> {

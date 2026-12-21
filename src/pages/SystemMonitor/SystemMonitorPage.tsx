@@ -131,7 +131,11 @@ export function SystemMonitorPage() {
                           <td className="path-cell">
                             {process.executablePath ?? "not available"}
                           </td>
-                          <td>not measured</td>
+                          <td>
+                            {process.cpuPercent === null || process.cpuPercent === undefined
+                              ? "not measured"
+                              : `${process.cpuPercent.toFixed(1)}%`}
+                          </td>
                           <td>{process.startedAt ?? "not available"}</td>
                         </tr>
                       ))}

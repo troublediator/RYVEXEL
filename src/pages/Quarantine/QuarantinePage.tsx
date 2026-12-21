@@ -15,6 +15,7 @@ export function QuarantinePage() {
   const [reason, setReason] = useState("");
   const [confirmQuarantine, setConfirmQuarantine] = useState(false);
   const [items, setItems] = useState<QuarantineItem[]>([]);
+  const [storePath, setStorePath] = useState("");
   const [notes, setNotes] = useState<string[]>([]);
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,6 +26,7 @@ export function QuarantinePage() {
   async function refresh() {
     const list = await listQuarantineItems();
     setItems(list.items);
+    setStorePath(list.storePath);
     setNotes(list.notes);
   }
 
@@ -34,6 +36,7 @@ export function QuarantinePage() {
       .then((list) => {
         if (!cancelled) {
           setItems(list.items);
+          setStorePath(list.storePath);
           setNotes(list.notes);
         }
       })
@@ -172,6 +175,9 @@ export function QuarantinePage() {
           <EmptyState detail="No files are in quarantine. This page does not list sample items." />
         ) : (
           <section className="panel">
+            {storePath ? (
+              <p className="muted">Quarantine store directory: {storePath}</p>
+            ) : null}
             <ul className="note-list">
               {items.map((item) => (
                 <li key={item.id}>
@@ -179,6 +185,11 @@ export function QuarantinePage() {
                     {item.originalPath} — {item.reason}. Hash {item.sha256}. Status {item.status}.
                     Time {item.quarantinedAt}.
                   </div>
+                  <p className="muted path-cell">Stored copy: {item.storedPath}</p>
+                  <p className="muted">
+                    Original removed: {item.originalRemoved ? "yes" : "no"}. Isolation complete:{" "}
+                    {item.isolationComplete ? "yes" : "no"}.
+                  </p>
                   {!item.isolationComplete ? (
                     <p className="muted">
                       Isolation is not complete. The original file is still present.
