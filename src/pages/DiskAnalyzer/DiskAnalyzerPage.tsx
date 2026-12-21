@@ -366,7 +366,8 @@ export function DiskAnalyzerPage() {
             <p className="muted">
               Groups use size, then SHA-256. Hard links that share one identity do not add wasted
               bytes. This page does not delete duplicate files. Search and the current folder filter
-              both apply.
+              both apply. Reclaimable bytes are the sum of wasted bytes across listed groups; nothing
+              is deleted automatically.
             </p>
             {analysis.duplicates.length === 0 ? (
               <p className="muted">No duplicate groups were found in this walk.</p>
@@ -513,25 +514,33 @@ function DuplicateGroups({
     return <p className="muted">No duplicate groups matched the current search.</p>;
   }
 
+  const reclaimable = visible.reduce((sum, group) => sum + group.wastedBytes, 0);
+
   return (
-    <ul className="note-list">
-      {visible.map((group) => (
-        <li key={group.id}>
-          <p>
-            {group.members.length} paths, {group.sizeBytes} bytes each, wasted {group.wastedBytes}{" "}
-            bytes
-            {group.hardlinkOnly ? " (hard links only)" : ""}. SHA-256 {group.sha256.slice(0, 12)}…
-          </p>
-          <ul className="note-list">
-            {group.members.map((path) => (
-              <li key={path} className="path-cell">
-                {path}
-              </li>
-            ))}
-          </ul>
-        </li>
-      ))}
-    </ul>
+    <>
+      <p>
+        {visible.length} group{visible.length === 1 ? "" : "s"}, reclaimable {reclaimable} bytes
+        across the listed groups.
+      </p>
+      <ul className="note-list">
+        {visible.map((group) => (
+          <li key={group.id}>
+            <p>
+              {group.members.length} paths, {group.sizeBytes} bytes each, wasted {group.wastedBytes}{" "}
+              bytes
+              {group.hardlinkOnly ? " (hard links only)" : ""}. SHA-256 {group.sha256.slice(0, 12)}…
+            </p>
+            <ul className="note-list">
+              {group.members.map((path) => (
+                <li key={path} className="path-cell">
+                  {path}
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 
