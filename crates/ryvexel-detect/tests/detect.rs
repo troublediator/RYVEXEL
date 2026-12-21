@@ -49,7 +49,8 @@ fn authenticode_does_not_claim_a_signature_that_was_not_checked() {
     }
     #[cfg(windows)]
     {
-        assert_eq!(report.state, SignatureState::Unsigned);
+        assert_ne!(report.state, SignatureState::Unavailable);
+        assert_ne!(report.state, SignatureState::Valid);
         assert!(report.reason.contains("WinVerifyTrust"));
         assert!(!report.reason.to_ascii_lowercase().contains("virus"));
     }

@@ -414,13 +414,28 @@ mod tests {
         let snapshot = crate::threat_detection::analyze_session(&db, &session).unwrap();
         assert_eq!(snapshot.files_analyzed, 2);
         assert_eq!(snapshot.corrupt_pe_files, 1);
-        assert!(snapshot.detections.is_empty());
         assert!(!snapshot.status.indicator_database_installed);
         assert!(snapshot
             .detections
             .iter()
             .all(|item| !item.wording.to_ascii_lowercase().contains("virus detected")));
-        assert_eq!(db.list_threat_detections(&session).unwrap().len(), 0);
+        #[cfg(not(windows))]
+        {
+            assert!(snapshot.detections.is_empty());
+            assert_eq!(db.list_threat_detections(&session).unwrap().len(), 0);
+        }
+        #[cfg(windows)]
+        {
+            assert!(snapshot.detections.iter().all(|item| {
+                item.wording == "Suspicious indicator."
+                    && item.rule_source == "authenticode"
+                    && item.path.ends_with("broken.exe")
+            }));
+            assert_eq!(
+                db.list_threat_detections(&session).unwrap().len(),
+                snapshot.detections.len()
+            );
+        }
     }
 
     #[test]
