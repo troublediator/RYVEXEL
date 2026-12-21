@@ -98,9 +98,10 @@ pub fn start_directory_task(
         run_walk(
             worker_app,
             worker_session,
-            root_display,
+            vec![root_display],
             worker_kind,
             compute_duplicates,
+            false,
             cancel,
             pause,
             None,
@@ -110,6 +111,88 @@ pub fn start_directory_task(
         );
     });
 
+    Ok(session_id)
+}
+
+pub fn start_profile_task(app: AppHandle, kind: &str) -> Result<String, AppError> {
+    let profile = crate::scan_profiles::scan_profile(kind).map_err(|message| {
+        AppError::new("INVALID_ARGUMENT", &message, None)
+    })?;
+    if profile.roots.is_empty() {
+        return Err(AppError::new(
+            "ROOTS_UNAVAILABLE",
+            "No readable scan root exists for this profile on the current host.",
+            None,
+        ));
+    }
+    let roots = profile
+        .roots
+        .iter()
+        .map(|root| root.path.clone())
+        .collect::<Vec<_>>();
+    let state = app.state::<AppState>();
+    {
+        let active = state.active_task.lock().map_err(poisoned)?;
+        if active.is_some() {
+            return Err(AppError::new(
+                "TASK_ALREADY_RUNNING",
+                "Another directory task is already running.",
+                None,
+            ));
+        }
+    }
+    let load_mode = {
+        let db = state.db.lock().map_err(poisoned)?;
+        if db.paused_scan_session()?.is_some() {
+            return Err(AppError::new(
+                "SCAN_PAUSED",
+                "A paused directory scan must be resumed or cancelled before another scan starts.",
+                None,
+            ));
+        }
+        db.get_settings()?.load_mode
+    };
+    let session_id = {
+        let db = state.db.lock().map_err(poisoned)?;
+        db.create_scan_session(kind, &load_mode, &utc_now())?
+    };
+    let cancel = Arc::new(AtomicBool::new(false));
+    let pause = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = state.active_task.lock().map_err(poisoned)?;
+        *active = Some(ActiveTask {
+            session_id: session_id.clone(),
+            cancel: Arc::clone(&cancel),
+            pause: Arc::clone(&pause),
+        });
+    }
+    let started = ProgressPayload {
+        session_id: session_id.clone(),
+        current_path: roots[0].clone(),
+        files_checked: 0,
+        files_skipped: 0,
+        status: "running".into(),
+    };
+    let _ = app.emit(events::SCAN_STARTED, &started);
+    let worker_app = app.clone();
+    let worker_session = session_id.clone();
+    let worker_kind = kind.to_string();
+    std::thread::spawn(move || {
+        run_walk(
+            worker_app,
+            worker_session,
+            roots,
+            worker_kind,
+            false,
+            true,
+            cancel,
+            pause,
+            None,
+            Vec::new(),
+            0,
+            0,
+        );
+    });
     Ok(session_id)
 }
 
@@ -236,12 +319,15 @@ pub fn resume_directory_task(app: AppHandle, session_id: &str) -> Result<(), App
     let worker_app = app.clone();
     let worker_session = session_id.to_string();
     std::thread::spawn(move || {
+        let mut roots = vec![checkpoint.root.clone()];
+        roots.extend(checkpoint.remaining_roots.clone());
         run_walk(
             worker_app,
             worker_session,
-            checkpoint.root.clone(),
+            roots,
             checkpoint.kind.clone(),
             checkpoint.compute_duplicates,
+            checkpoint.skip_pseudo_filesystems,
             cancel,
             pause,
             Some(checkpoint.walk.clone()),
@@ -256,189 +342,225 @@ pub fn resume_directory_task(app: AppHandle, session_id: &str) -> Result<(), App
 fn run_walk(
     app: AppHandle,
     session_id: String,
-    root: String,
+    roots: Vec<String>,
     kind: String,
     compute_duplicates: bool,
+    skip_pseudo_filesystems: bool,
     cancel: Arc<AtomicBool>,
     pause: Arc<AtomicBool>,
-    resume: Option<WalkCheckpoint>,
+    mut resume: Option<WalkCheckpoint>,
     mut candidates: Vec<DuplicateCandidate>,
     mut files_checked: i64,
     mut files_skipped: i64,
 ) {
     let mut pending_files = Vec::new();
     let mut pending_meta = Vec::new();
-
-    let walk_result = walk_directory_controlled(
-        &root,
-        &WalkOptions {
-            max_depth: None,
-            progress_interval: Duration::from_millis(250),
-        },
-        &cancel,
-        &pause,
-        resume,
-        |item| {
-            let skipped = item.skip_reason.is_some();
-            if skipped {
-                files_skipped += 1;
-            } else {
-                files_checked += 1;
-                candidates.push(DuplicateCandidate {
-                    path: item.metadata.path.clone(),
-                    size_bytes: item.metadata.size_bytes,
-                    identity: item.metadata.identity.clone(),
-                });
-            }
-            pending_files.push(DetectedFileInsert {
-                path: item.metadata.path.clone(),
-                size_bytes: item.metadata.size_bytes as i64,
-                allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
-                sha256: None,
-                skip_reason: item.skip_reason.clone(),
-                analysis_status: if skipped { "skipped" } else { "metadata" }.into(),
-            });
-            pending_meta.push(FileMetadataInsert {
-                path: item.metadata.path.clone(),
-                name: item.metadata.name.clone(),
-                extension: item.metadata.extension.clone(),
-                size_bytes: item.metadata.size_bytes as i64,
-                allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
-                created_at_fs: item.metadata.created_at_fs.clone(),
-                modified_at_fs: item.metadata.modified_at_fs.clone(),
-                accessed_at_fs: item.metadata.accessed_at_fs.clone(),
-                sha256: None,
-                volume_serial: item
-                    .metadata
-                    .identity
-                    .as_ref()
-                    .map(|identity| identity.volume.clone()),
-                file_index: item
-                    .metadata
-                    .identity
-                    .as_ref()
-                    .map(|identity| identity.index.clone()),
-                hardlink_count: item.metadata.hardlink_count.map(|value| value as i64),
-                file_type: if item.metadata.is_symlink {
-                    "symlink"
-                } else if item.metadata.is_dir {
-                    "directory"
-                } else {
-                    "file"
-                }
-                .into(),
-                analysis_status: if skipped { "skipped" } else { "metadata" }.into(),
-            });
-            if pending_files.len() >= BATCH {
-                let _ = flush_batch(&app, &session_id, &mut pending_files, &mut pending_meta);
-            }
-        },
-        |progress| {
-            let payload = ProgressPayload {
-                session_id: session_id.clone(),
-                current_path: progress.current_path.clone(),
-                files_checked: progress.files_checked,
-                files_skipped: progress.files_skipped,
-                status: "running".into(),
-            };
-            let _ = app.emit(events::SCAN_PROGRESS, &payload);
-            let _ = app.emit(events::SCAN_FILE_CHECKED, &payload);
-            if kind == "disk" {
-                let _ = app.emit(events::DISK_PROGRESS, &payload);
-            }
-            if let Ok(db) = app.state::<AppState>().db.lock() {
-                let _ = db.update_scan_progress(
-                    &session_id,
-                    progress.files_checked as i64,
-                    progress.files_skipped as i64,
-                );
-            }
-        },
-    );
-
-    let _ = flush_batch(&app, &session_id, &mut pending_files, &mut pending_meta);
-
     let mut status = "completed";
     let mut error_code: Option<String> = None;
     let mut error_message: Option<String> = None;
-    match walk_result {
-        Ok(summary) => {
-            files_checked = summary.files_checked as i64;
-            files_skipped = summary.files_skipped as i64;
-            if summary.cancelled {
-                status = "cancelled";
-            } else if summary.paused {
-                status = "paused";
-                let checkpoint = ScanCheckpoint {
-                    root: root.clone(),
-                    kind: kind.clone(),
-                    compute_duplicates,
-                    walk: summary.checkpoint.clone().unwrap_or(WalkCheckpoint {
+    let mut paused_checkpoint: Option<ScanCheckpoint> = None;
+    let mut root = roots.first().cloned().unwrap_or_default();
+
+    for (index, current_root) in roots.iter().enumerate() {
+        root = current_root.clone();
+        let start_checked = resume
+            .as_ref()
+            .map(|checkpoint| checkpoint.files_checked as i64)
+            .unwrap_or(0);
+        let start_skipped = resume
+            .as_ref()
+            .map(|checkpoint| checkpoint.files_skipped as i64)
+            .unwrap_or(0);
+        let base_checked = files_checked;
+        let base_skipped = files_skipped;
+        let walk_result = walk_directory_controlled(
+            current_root,
+            &WalkOptions {
+                max_depth: None,
+                progress_interval: Duration::from_millis(250),
+                skip_pseudo_filesystems,
+            },
+            &cancel,
+            &pause,
+            resume.take(),
+            |item| {
+                let skipped = item.skip_reason.is_some();
+                if skipped {
+                    files_skipped += 1;
+                } else {
+                    files_checked += 1;
+                    candidates.push(DuplicateCandidate {
+                        path: item.metadata.path.clone(),
+                        size_bytes: item.metadata.size_bytes,
+                        identity: item.metadata.identity.clone(),
+                    });
+                }
+                pending_files.push(DetectedFileInsert {
+                    path: item.metadata.path.clone(),
+                    size_bytes: item.metadata.size_bytes as i64,
+                    allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
+                    sha256: None,
+                    skip_reason: item.skip_reason.clone(),
+                    analysis_status: if skipped { "skipped" } else { "metadata" }.into(),
+                });
+                pending_meta.push(FileMetadataInsert {
+                    path: item.metadata.path.clone(),
+                    name: item.metadata.name.clone(),
+                    extension: item.metadata.extension.clone(),
+                    size_bytes: item.metadata.size_bytes as i64,
+                    allocated_bytes: item.metadata.allocated_bytes.map(|value| value as i64),
+                    created_at_fs: item.metadata.created_at_fs.clone(),
+                    modified_at_fs: item.metadata.modified_at_fs.clone(),
+                    accessed_at_fs: item.metadata.accessed_at_fs.clone(),
+                    sha256: None,
+                    volume_serial: item
+                        .metadata
+                        .identity
+                        .as_ref()
+                        .map(|identity| identity.volume.clone()),
+                    file_index: item
+                        .metadata
+                        .identity
+                        .as_ref()
+                        .map(|identity| identity.index.clone()),
+                    hardlink_count: item.metadata.hardlink_count.map(|value| value as i64),
+                    file_type: if item.metadata.is_symlink {
+                        "symlink"
+                    } else if item.metadata.is_dir {
+                        "directory"
+                    } else {
+                        "file"
+                    }
+                    .into(),
+                    analysis_status: if skipped { "skipped" } else { "metadata" }.into(),
+                });
+                if pending_files.len() >= BATCH {
+                    let _ = flush_batch(&app, &session_id, &mut pending_files, &mut pending_meta);
+                }
+            },
+            |progress| {
+                let checked = base_checked + progress.files_checked as i64 - start_checked;
+                let skipped = base_skipped + progress.files_skipped as i64 - start_skipped;
+                let payload = ProgressPayload {
+                    session_id: session_id.clone(),
+                    current_path: progress.current_path.clone(),
+                    files_checked: checked.max(0) as u64,
+                    files_skipped: skipped.max(0) as u64,
+                    status: "running".into(),
+                };
+                let _ = app.emit(events::SCAN_PROGRESS, &payload);
+                let _ = app.emit(events::SCAN_FILE_CHECKED, &payload);
+                if kind == "disk" {
+                    let _ = app.emit(events::DISK_PROGRESS, &payload);
+                }
+                if let Ok(db) = app.state::<AppState>().db.lock() {
+                    let _ = db.update_scan_progress(&session_id, checked.max(0), skipped.max(0));
+                }
+            },
+        );
+        let _ = flush_batch(&app, &session_id, &mut pending_files, &mut pending_meta);
+
+        match walk_result {
+            Ok(summary) => {
+                files_checked = base_checked + summary.files_checked as i64 - start_checked;
+                files_skipped = base_skipped + summary.files_skipped as i64 - start_skipped;
+                if summary.cancelled {
+                    status = "cancelled";
+                    break;
+                }
+                if summary.paused {
+                    status = "paused";
+                    let mut walk = summary.checkpoint.clone().unwrap_or(WalkCheckpoint {
                         stack: Vec::new(),
                         visited_dirs: Vec::new(),
                         pending_dir: None,
                         files_checked: summary.files_checked,
                         files_skipped: summary.files_skipped,
                         directories_seen: summary.directories_seen,
-                    }),
-                    candidates: candidates.iter().map(StoredCandidate::from_candidate).collect(),
-                };
-                match serde_json::to_string(&checkpoint) {
-                    Ok(raw) => {
-                        if let Ok(db) = app.state::<AppState>().db.lock() {
-                            if db
-                                .save_paused_checkpoint(
-                                    &session_id,
-                                    &raw,
-                                    files_checked,
-                                    files_skipped,
-                                )
-                                .is_err()
-                            {
-                                status = "failed";
-                                error_code = Some("CHECKPOINT_SAVE_FAILED".into());
-                                error_message = Some(
-                                    "The scan paused, but the checkpoint could not be saved.".into(),
-                                );
-                            }
-                        } else {
-                            status = "failed";
-                            error_code = Some("INTERNAL".into());
-                            error_message = Some("The database lock is poisoned.".into());
-                        }
-                    }
-                    Err(err) => {
-                        status = "failed";
-                        error_code = Some("CHECKPOINT_SAVE_FAILED".into());
-                        error_message = Some(err.to_string());
-                    }
-                }
-            } else if compute_duplicates {
-                if let Err(err) = persist_duplicates(&app, &session_id, &candidates, &cancel) {
-                    status = "failed";
-                    error_code = Some(err.code);
-                    error_message = Some(err.message);
+                    });
+                    walk.files_checked = files_checked.max(0) as u64;
+                    walk.files_skipped = files_skipped.max(0) as u64;
+                    paused_checkpoint = Some(ScanCheckpoint {
+                        root: current_root.clone(),
+                        remaining_roots: roots[index + 1..].to_vec(),
+                        kind: kind.clone(),
+                        compute_duplicates,
+                        skip_pseudo_filesystems,
+                        walk,
+                        candidates: candidates.iter().map(StoredCandidate::from_candidate).collect(),
+                    });
+                    break;
                 }
             }
-            if status == "completed" || status == "cancelled" {
-                if let Err(err) = persist_grouping(&app, &session_id) {
-                    status = "failed";
-                    error_code = Some(err.code);
-                    error_message = Some(err.message);
-                }
-            }
-            if kind == "custom" && (status == "completed" || status == "cancelled") {
-                if let Err(err) = persist_threats(&app, &session_id) {
-                    status = "failed";
-                    error_code = Some(err.code);
-                    error_message = Some(err.message);
-                }
+            Err(err) => {
+                status = "failed";
+                error_code = Some(err.code().to_string());
+                error_message = Some(err.to_string());
+                break;
             }
         }
-        Err(err) => {
+    }
+
+    if status == "paused" {
+        if let Some(checkpoint) = paused_checkpoint {
+            match serde_json::to_string(&checkpoint) {
+                Ok(raw) => {
+                    if let Ok(db) = app.state::<AppState>().db.lock() {
+                        if db
+                            .save_paused_checkpoint(
+                                &session_id,
+                                &raw,
+                                files_checked,
+                                files_skipped,
+                            )
+                            .is_err()
+                        {
+                            status = "failed";
+                            error_code = Some("CHECKPOINT_SAVE_FAILED".into());
+                            error_message = Some(
+                                "The scan paused, but the checkpoint could not be saved.".into(),
+                            );
+                        }
+                    } else {
+                        status = "failed";
+                        error_code = Some("INTERNAL".into());
+                        error_message = Some("The database lock is poisoned.".into());
+                    }
+                }
+                Err(err) => {
+                    status = "failed";
+                    error_code = Some("CHECKPOINT_SAVE_FAILED".into());
+                    error_message = Some(err.to_string());
+                }
+            }
+        } else {
             status = "failed";
-            error_code = Some(err.code().to_string());
-            error_message = Some(err.to_string());
+            error_code = Some("CHECKPOINT_SAVE_FAILED".into());
+            error_message = Some("The scan paused, but no checkpoint was produced.".into());
+        }
+    } else if status == "completed" || status == "cancelled" {
+        if compute_duplicates {
+            if let Err(err) = persist_duplicates(&app, &session_id, &candidates, &cancel) {
+                status = "failed";
+                error_code = Some(err.code);
+                error_message = Some(err.message);
+            }
+        }
+        if status == "completed" || status == "cancelled" {
+            if let Err(err) = persist_grouping(&app, &session_id) {
+                status = "failed";
+                error_code = Some(err.code);
+                error_message = Some(err.message);
+            }
+        }
+        if matches!(kind.as_str(), "custom" | "quick" | "full")
+            && (status == "completed" || status == "cancelled")
+        {
+            if let Err(err) = persist_threats(&app, &session_id) {
+                status = "failed";
+                error_code = Some(err.code);
+                error_message = Some(err.message);
+            }
         }
     }
 
@@ -457,11 +579,12 @@ fn run_walk(
         if let Ok((total_bytes, allocated_bytes)) = db.session_size_totals(&session_id) {
             let summary = serde_json::json!({
                 "root": root,
+                "roots": roots,
                 "totalBytes": total_bytes,
                 "allocatedBytes": allocated_bytes,
                 "filesChecked": files_checked,
                 "filesSkipped": files_skipped,
-                "threatDetection": if kind == "custom" { "stored" } else { "notRun" },
+                "threatDetection": if matches!(kind.as_str(), "custom" | "quick" | "full") { "stored" } else { "notRun" },
             });
             let _ = db.put_scan_result(&session_id, "directory_summary", &summary.to_string());
         }
@@ -470,8 +593,8 @@ fn run_walk(
     let payload = ProgressPayload {
         session_id: session_id.clone(),
         current_path: root,
-        files_checked: files_checked as u64,
-        files_skipped: files_skipped as u64,
+        files_checked: files_checked.max(0) as u64,
+        files_skipped: files_skipped.max(0) as u64,
         status: status.into(),
     };
     match status {
@@ -564,8 +687,12 @@ fn flush_batch(
 #[serde(rename_all = "camelCase")]
 struct ScanCheckpoint {
     root: String,
+    #[serde(default)]
+    remaining_roots: Vec<String>,
     kind: String,
     compute_duplicates: bool,
+    #[serde(default)]
+    skip_pseudo_filesystems: bool,
     walk: WalkCheckpoint,
     candidates: Vec<StoredCandidate>,
 }

@@ -31,6 +31,24 @@ export type ScanSessionSummary = {
   threatsFound: number;
 };
 
+export type ScanRoot = {
+  path: string;
+  label: string;
+};
+
+export type UnavailableRoot = {
+  label: string;
+  path: string | null;
+  reason: string;
+};
+
+export type ScanProfile = {
+  kind: string;
+  roots: ScanRoot[];
+  unavailable: UnavailableRoot[];
+  notes: string[];
+};
+
 export type ScanStatus = "running" | "paused" | "completed" | "cancelled" | "failed";
 
 export type ScanSessionRecord = {

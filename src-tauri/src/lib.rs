@@ -10,6 +10,7 @@ mod file_intelligence;
 mod overview;
 mod platform;
 mod quarantine;
+mod scan_profiles;
 mod scanner;
 mod security;
 mod state;
@@ -58,6 +59,8 @@ pub fn run() {
             commands::settings::update_settings,
             commands::overview::get_system_overview,
             commands::scan::start_scan,
+            commands::scan::get_scan_profiles,
+            commands::scan::start_profile_scan,
             commands::scan::start_disk_analysis,
             commands::scan::cancel_scan,
             commands::scan::pause_scan,

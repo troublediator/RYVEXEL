@@ -6,13 +6,22 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use crate::error::AppError;
-use crate::scanner::{cancel_task, pause_task, resume_directory_task, start_directory_task};
+use crate::scan_profiles::{scan_profile, ScanProfile};
+use crate::scanner::{
+    cancel_task, pause_task, resume_directory_task, start_directory_task, start_profile_task,
+};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartDirectoryRequest {
     pub root: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProfileRequest {
+    pub kind: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +71,22 @@ pub fn start_scan(
     request: StartDirectoryRequest,
 ) -> Result<StartTaskResponse, AppError> {
     let session_id = start_directory_task(app, "custom", &request.root, false)?;
+    Ok(StartTaskResponse { session_id })
+}
+
+#[tauri::command]
+pub fn get_scan_profiles() -> Result<Vec<ScanProfile>, AppError> {
+    let quick = scan_profile("quick").map_err(|message| AppError::new("INTERNAL", &message, None))?;
+    let full = scan_profile("full").map_err(|message| AppError::new("INTERNAL", &message, None))?;
+    Ok(vec![quick, full])
+}
+
+#[tauri::command]
+pub fn start_profile_scan(
+    app: AppHandle,
+    request: StartProfileRequest,
+) -> Result<StartTaskResponse, AppError> {
+    let session_id = start_profile_task(app, &request.kind)?;
     Ok(StartTaskResponse { session_id })
 }
 
@@ -177,7 +202,7 @@ pub fn get_latest_scan(state: State<AppState>) -> Result<Option<ScanResultsRespo
         .db
         .lock()
         .map_err(|_| AppError::new("INTERNAL", "The database lock is poisoned.", None))?;
-    let Some(session) = db.latest_session_of_kind("custom")? else {
+    let Some(session) = db.latest_scanner_session()? else {
         return Ok(None);
     };
     Ok(Some(ScanResultsResponse {

@@ -447,6 +447,23 @@ impl Database {
         Ok(out)
     }
 
+    pub fn latest_scanner_session(&self) -> Result<Option<ScanSessionRecord>, DbError> {
+        let id: Option<String> = self
+            .connection()
+            .query_row(
+                "SELECT id FROM scan_sessions
+                 WHERE kind IN ('quick', 'full', 'custom')
+                 ORDER BY started_at DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.get_scan_session(&id),
+            None => Ok(None),
+        }
+    }
+
     pub fn latest_session_of_kind(
         &self,
         kind: &str,

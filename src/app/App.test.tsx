@@ -38,6 +38,34 @@ vi.mock("../services/ipc", () => ({
     }),
   startDiskAnalysis: () => Promise.resolve({ sessionId: "disk-1" }),
   startScan: () => Promise.resolve({ sessionId: "scan-1" }),
+  getScanProfiles: () =>
+    Promise.resolve([
+      {
+        kind: "quick",
+        roots: [{ path: "/etc/xdg/autostart", label: "System autostart" }],
+        unavailable: [
+          {
+            label: "Windows user Startup folder",
+            path: null,
+            reason: "This host is not Windows, so the user Startup folder was not read.",
+          },
+        ],
+        notes: ["An empty indicator database is not a clean-machine result."],
+      },
+      {
+        kind: "full",
+        roots: [{ path: "/", label: "This host (Linux) /" }],
+        unavailable: [
+          {
+            label: "Windows drive roots",
+            path: null,
+            reason: "This host is not Windows, so drive letters were not enumerated or invented.",
+          },
+        ],
+        notes: ["An empty indicator database is not a clean-machine result."],
+      },
+    ]),
+  startProfileScan: () => Promise.resolve({ sessionId: "scan-profile" }),
   cancelScan: () => Promise.resolve(),
   pauseScan: () => Promise.resolve(),
   resumeScan: () => Promise.resolve(),
@@ -155,6 +183,11 @@ describe("navigation", () => {
     expect(await screen.findByRole("button", { name: "Scan directory" })).toBeDisabled();
     expect(screen.queryByText(/virus detected/i)).not.toBeInTheDocument();
     expect(screen.getByText(/does not promise complete detection/i)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Quick Scan" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Full Scan" })).toBeInTheDocument();
+    expect(screen.getByText(/\/etc\/xdg\/autostart/)).toBeInTheDocument();
+    expect(screen.getByText(/Windows user Startup folder/)).toBeInTheDocument();
+    expect(screen.getAllByText(/not a clean-machine result/i).length).toBeGreaterThan(0);
   });
 
   it("keeps cleanup categories empty until a real preview", () => {

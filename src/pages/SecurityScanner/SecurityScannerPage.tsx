@@ -5,16 +5,19 @@ import { PageHeader } from "../../components/PageHeader";
 import {
   cancelScan,
   getLatestScan,
+  getScanProfiles,
   getScanResults,
   getScanStatus,
   listenProgress,
   pauseScan,
   resumeScan,
+  startProfileScan,
   startScan,
 } from "../../services/ipc";
 import {
   isAppError,
   type AppError,
+  type ScanProfile,
   type ScanResultsResponse,
 } from "../../types/ipc";
 
@@ -26,9 +29,21 @@ export function SecurityScannerPage() {
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [profiles, setProfiles] = useState<ScanProfile[]>([]);
 
   useEffect(() => {
     let cancelled = false;
+    getScanProfiles()
+      .then((value) => {
+        if (!cancelled) {
+          setProfiles(value);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled && isAppError(reason) && reason.code !== "IPC_UNAVAILABLE") {
+          setError(reason);
+        }
+      });
     getLatestScan()
       .then((value) => {
         if (!cancelled && value) {
@@ -92,12 +107,11 @@ export function SecurityScannerPage() {
     };
   }, [busy, sessionId]);
 
-  async function onScan(event: FormEvent) {
-    event.preventDefault();
+  async function beginScan(start: () => Promise<{ sessionId: string }>) {
     setError(null);
     setBusy(true);
     try {
-      const started = await startScan(root);
+      const started = await start();
       setSessionId(started.sessionId);
       setPaused(false);
     } catch (reason: unknown) {
@@ -108,6 +122,11 @@ export function SecurityScannerPage() {
           : { code: "IPC_ERROR", message: "Directory walk could not start.", details: null },
       );
     }
+  }
+
+  async function onScan(event: FormEvent) {
+    event.preventDefault();
+    await beginScan(() => startScan(root));
   }
 
   return (
@@ -121,7 +140,40 @@ export function SecurityScannerPage() {
           {error.message}
         </div>
       ) : null}
-      <form className="panel form-grid" onSubmit={onScan}>
+      <section className="panel">
+        <h2>Quick Scan and Full Scan</h2>
+        <p className="muted">
+          These profiles scan only roots that exist on this host. Missing Windows locations are listed as unavailable. An empty indicator database is not a clean-machine result.
+        </p>
+        {profiles.map((profile) => (
+          <div key={profile.kind} style={{ marginTop: 12 }}>
+            <button
+              className="button"
+              type="button"
+              disabled={busy || paused || profile.roots.length === 0}
+              onClick={() => beginScan(() => startProfileScan(profile.kind === "full" ? "full" : "quick"))}
+            >
+              {profile.kind === "full" ? "Full Scan" : "Quick Scan"}
+            </button>
+            <ul className="note-list">
+              {profile.roots.map((item) => (
+                <li key={`${profile.kind}-${item.path}`}>
+                  {item.label}: {item.path}
+                </li>
+              ))}
+              {profile.unavailable.map((item) => (
+                <li key={`${profile.kind}-${item.label}`}>
+                  {item.label}: {item.reason}
+                </li>
+              ))}
+              {profile.notes.map((note) => (
+                <li key={`${profile.kind}-${note}`}>{note}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+      <form className="panel form-grid" onSubmit={onScan} style={{ marginTop: 16 }}>
         <div className="field">
           <label htmlFor="scan-root">Directory path</label>
           <input

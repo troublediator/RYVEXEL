@@ -124,6 +124,35 @@ fn inaccessible_directory_increments_skip_count() {
     assert!(summary.files_skipped >= 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn profile_walk_skips_proc_when_pseudo_filesystems_are_excluded() {
+    let cancel = AtomicBool::new(false);
+    let pause = AtomicBool::new(false);
+    let mut reasons = Vec::new();
+    let summary = walk_directory_controlled(
+        "/proc",
+        &WalkOptions {
+            progress_interval: Duration::from_millis(1),
+            max_depth: None,
+            skip_pseudo_filesystems: true,
+        },
+        &cancel,
+        &pause,
+        None,
+        |item| {
+            if let Some(reason) = item.skip_reason {
+                reasons.push(reason);
+            }
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(summary.files_checked, 0);
+    assert!(summary.files_skipped >= 1);
+    assert!(reasons.iter().any(|reason| reason == "pseudo_filesystem"));
+}
+
 #[test]
 fn pause_checkpoint_resumes_without_repeating_or_skipping_files() {
     let dir = tempdir().unwrap();
@@ -142,6 +171,7 @@ fn pause_checkpoint_resumes_without_repeating_or_skipping_files() {
         &WalkOptions {
             progress_interval: Duration::from_millis(1),
             max_depth: None,
+            skip_pseudo_filesystems: false,
         },
         &cancel,
         &pause,
@@ -204,6 +234,7 @@ fn cancel_stops_the_walk() {
             &WalkOptions {
                 progress_interval: Duration::from_millis(1),
                 max_depth: None,
+                skip_pseudo_filesystems: false,
             },
             &cancel_flag,
             |_| thread::sleep(Duration::from_millis(5)),

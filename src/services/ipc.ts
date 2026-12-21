@@ -15,6 +15,7 @@ import {
   type ResidualListing,
   type QuarantineItem,
   type QuarantineList,
+  type ScanProfile,
   type ScanResultsResponse,
   type ScanSessionRecord,
   type SettingsPatch,
@@ -98,6 +99,14 @@ export function listApplicationResiduals(appId: string): Promise<ResidualListing
 
 export function startScan(root: string): Promise<{ sessionId: string }> {
   return call<{ sessionId: string }>("start_scan", { request: { root } });
+}
+
+export function getScanProfiles(): Promise<ScanProfile[]> {
+  return call<ScanProfile[]>("get_scan_profiles");
+}
+
+export function startProfileScan(kind: "quick" | "full"): Promise<{ sessionId: string }> {
+  return call<{ sessionId: string }>("start_profile_scan", { request: { kind } });
 }
 
 export function startDiskAnalysis(root: string): Promise<{ sessionId: string }> {

@@ -12,6 +12,7 @@ use crate::validate::validate_directory_root;
 pub struct WalkOptions {
     pub max_depth: Option<u32>,
     pub progress_interval: Duration,
+    pub skip_pseudo_filesystems: bool,
 }
 
 impl Default for WalkOptions {
@@ -19,6 +20,7 @@ impl Default for WalkOptions {
         Self {
             max_depth: None,
             progress_interval: Duration::from_millis(250),
+            skip_pseudo_filesystems: false,
         }
     }
 }
@@ -182,6 +184,11 @@ where
             on_item(skipped_item(&dir, "symlink_not_followed".into()));
             continue;
         }
+        if options.skip_pseudo_filesystems && is_pseudo_scan_path(&dir) {
+            summary.files_skipped += 1;
+            on_item(skipped_item(&dir, "pseudo_filesystem".into()));
+            continue;
+        }
         if let Some(identity) = crate::metadata::collect_metadata(&dir, &dir_meta).identity {
             let key = (identity.volume, identity.index);
             if !visited_dirs.insert(key) {
@@ -305,7 +312,11 @@ fn process_entries<F, P>(
         }
 
         if metadata.is_dir() {
-            if options.max_depth.is_some_and(|max| depth + 1 > max) {
+            if options.skip_pseudo_filesystems && is_pseudo_scan_path(&path) {
+                summary.files_skipped += 1;
+                progress.files_skipped = summary.files_skipped;
+                on_item(skipped_item(&path, "pseudo_filesystem".into()));
+            } else if options.max_depth.is_some_and(|max| depth + 1 > max) {
                 summary.files_skipped += 1;
                 progress.files_skipped = summary.files_skipped;
                 on_item(skipped_item(&path, "max_depth".into()));
@@ -353,6 +364,13 @@ fn pause_or_cancel(
         return true;
     }
     false
+}
+
+fn is_pseudo_scan_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    ["/proc", "/sys", "/dev"].iter().any(|prefix| {
+        text == *prefix || text.starts_with(&format!("{prefix}/"))
+    })
 }
 
 fn snapshot(
