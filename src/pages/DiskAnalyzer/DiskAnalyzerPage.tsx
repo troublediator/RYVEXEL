@@ -219,7 +219,16 @@ export function DiskAnalyzerPage() {
             className="button secondary"
             type="button"
             disabled={!busy || !sessionId}
-            onClick={() => sessionId && pauseScan(sessionId)}
+            onClick={() => {
+              if (!sessionId) {
+                return;
+              }
+              pauseScan(sessionId).catch((reason: unknown) => {
+                if (isAppError(reason)) {
+                  setError(reason);
+                }
+              });
+            }}
           >
             Pause
           </button>

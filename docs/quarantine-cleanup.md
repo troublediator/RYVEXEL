@@ -40,4 +40,4 @@ Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, an
 
 ## Limits
 
-This pass is verified on Linux with temporary directories. Windows path APIs, recycle-bin emptying, and Windows ACL restriction of the quarantine directory are not verified here.
+This pass is verified on Linux with temporary directories. On Windows, quarantine store objects call `icacls` to remove inheritance and grant Full rights to the current user; that path is best-effort host ACL hardening, not a sandbox, and has not been verified on a Windows desktop here. Recycle-bin emptying remains out of scope.

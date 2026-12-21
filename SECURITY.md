@@ -9,6 +9,7 @@ RYVEXEL is a local desktop tool. It does not replace Microsoft Defender or any o
 - User files are read on the host for scanning, hashing, cleanup preview, and quarantine.
 - Analyzed files are not executed or loaded as code by this application.
 - Quarantine copies a file, verifies SHA-256, and removes the original only after confirmation and a matching copy.
+- On Windows, the quarantine store directory and stored files are restricted with `icacls` (inheritance removed, current user Full). That is best-effort host ACL hardening, not a sandbox, and is not a substitute for OS isolation.
 - Cleanup deletes only paths that appeared in a confirmed preview and that pass path-safety checks.
 
 ## Reporting

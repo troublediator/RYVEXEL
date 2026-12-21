@@ -4,6 +4,8 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Quarantine store on Windows uses `icacls` to drop inheritance and grant Full rights to the current user (best-effort ACL hardening, not a sandbox).
+- Scanner and Disk Analyzer surface pause/cancel IPC errors in the page banner.
 - Quarantine requires confirmation before the original file may be removed; integrity check for stored copies; source re-hash before delete.
 - Disk Analyzer lists duplicate member paths and wasted bytes without auto-delete; folder drill-in filters results.
 - Indicator database schema carries version and license fields; shipped database remains empty.

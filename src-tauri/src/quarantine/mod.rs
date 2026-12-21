@@ -401,9 +401,17 @@ fn restrict_dir(path: &Path) -> Result<(), AppError> {
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(io_error)?;
+        return Ok(());
     }
-    let _ = path;
-    Ok(())
+    #[cfg(windows)]
+    {
+        return restrict_with_icacls(path, true);
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        Ok(())
+    }
 }
 
 fn restrict_file(path: &Path) -> Result<(), AppError> {
@@ -411,8 +419,68 @@ fn restrict_file(path: &Path) -> Result<(), AppError> {
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(io_error)?;
+        return Ok(());
     }
-    let _ = path;
+    #[cfg(windows)]
+    {
+        return restrict_with_icacls(path, false);
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+/// Lock the quarantine store object to the current user via `icacls`.
+/// Inheritance is removed so other accounts do not retain inherited rights.
+/// This is best-effort host ACL hardening; it is not a full sandbox.
+#[cfg(windows)]
+fn restrict_with_icacls(path: &Path, directory: bool) -> Result<(), AppError> {
+    use std::process::Command;
+
+    let user = std::env::var("USERNAME").map_err(|_| {
+        AppError::new(
+            "INTERNAL",
+            "USERNAME is required to restrict the quarantine store on Windows.",
+            None,
+        )
+    })?;
+    if user.is_empty() || user.contains(|ch: char| ch == '"' || ch.is_control()) {
+        return Err(AppError::new(
+            "INTERNAL",
+            "USERNAME is not valid for quarantine ACL restriction.",
+            None,
+        ));
+    }
+    let path_str = path.to_string_lossy();
+    let inherit = Command::new("icacls")
+        .args([path_str.as_ref(), "/inheritance:r"])
+        .output()
+        .map_err(io_error)?;
+    if !inherit.status.success() {
+        return Err(AppError::new(
+            "PATH_IO_ERROR",
+            "Could not clear inherited ACLs on the quarantine store object.",
+            Some(String::from_utf8_lossy(&inherit.stderr).into_owned()),
+        ));
+    }
+    let grant = if directory {
+        format!("{user}:(OI)(CI)F")
+    } else {
+        format!("{user}:F")
+    };
+    let granted = Command::new("icacls")
+        .args([path_str.as_ref(), "/grant:r", &grant])
+        .output()
+        .map_err(io_error)?;
+    if !granted.status.success() {
+        return Err(AppError::new(
+            "PATH_IO_ERROR",
+            "Could not grant the current user Full ACL rights on the quarantine store object.",
+            Some(String::from_utf8_lossy(&granted.stderr).into_owned()),
+        ));
+    }
     Ok(())
 }
 

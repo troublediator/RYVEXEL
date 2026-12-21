@@ -192,7 +192,16 @@ export function SecurityScannerPage() {
             className="button secondary"
             type="button"
             disabled={!busy || !sessionId}
-            onClick={() => sessionId && pauseScan(sessionId)}
+            onClick={() => {
+              if (!sessionId) {
+                return;
+              }
+              pauseScan(sessionId).catch((reason: unknown) => {
+                if (isAppError(reason)) {
+                  setError(reason);
+                }
+              });
+            }}
           >
             Pause
           </button>
@@ -221,7 +230,16 @@ export function SecurityScannerPage() {
             className="button secondary"
             type="button"
             disabled={(!busy && !paused) || !sessionId}
-            onClick={() => sessionId && cancelScan(sessionId)}
+            onClick={() => {
+              if (!sessionId) {
+                return;
+              }
+              cancelScan(sessionId).catch((reason: unknown) => {
+                if (isAppError(reason)) {
+                  setError(reason);
+                }
+              });
+            }}
           >
             Cancel
           </button>
