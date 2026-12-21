@@ -1,6 +1,6 @@
 # RYVEXEL
 
-Working name for a local-first Windows desktop application. The product specification still records the name as TBD. This repository currently contains the Phase 1 Foundation scaffold only.
+Working name for a local-first Windows desktop application. The product specification still records the name as TBD. This repository contains the Foundation shell plus Scanner, Disk Analyzer, File Intelligence, local Threat Detection (empty indicator/YARA sets), Cleanup, Quarantine, History, System Monitor, and Application Manager slices. Limits are documented honestly in SECURITY.md, PRIVACY.md, and CHANGELOG.md.
 
 ## What this build does
 
