@@ -267,12 +267,10 @@ fn process_working_set(process: windows::Win32::Foundation::HANDLE) -> Option<i6
     unsafe {
         let mut counters = PROCESS_MEMORY_COUNTERS::default();
         counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-        K32GetProcessMemoryInfo(
-            process,
-            &mut counters,
-            counters.cb,
-        )
-        .ok()?;
+        // windows crate returns Result here; map to Option for the helper.
+        if K32GetProcessMemoryInfo(process, &mut counters, counters.cb).is_err() {
+            return None;
+        }
         Some(counters.WorkingSetSize as i64)
     }
 }
@@ -284,8 +282,16 @@ fn process_image_path(process: windows::Win32::Foundation::HANDLE) -> Option<Str
     unsafe {
         let mut buffer = vec![0u16; 1024];
         let mut size = buffer.len() as u32;
-        QueryFullProcessImageNameW(process, Default::default(), PWSTR(buffer.as_mut_ptr()), &mut size)
-            .ok()?;
+        if QueryFullProcessImageNameW(
+            process,
+            Default::default(),
+            PWSTR(buffer.as_mut_ptr()),
+            &mut size,
+        )
+        .is_err()
+        {
+            return None;
+        }
         Some(String::from_utf16_lossy(&buffer[..size as usize]))
     }
 }
@@ -299,7 +305,9 @@ fn process_start_time(process: windows::Win32::Foundation::HANDLE) -> Option<Str
         let mut exit = FILETIME::default();
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
-        GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user).ok()?;
+        if GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user).is_err() {
+            return None;
+        }
         let ticks = ((creation.dwHighDateTime as u64) << 32) | creation.dwLowDateTime as u64;
         // FILETIME is 100-ns intervals since 1601-01-01 UTC.
         const EPOCH_DIFF: u64 = 11_644_473_600;
