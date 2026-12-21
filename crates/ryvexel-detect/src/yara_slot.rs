@@ -1,7 +1,14 @@
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 use yara_x::{Compiler, Rules, Scanner};
 
 pub const SHIPPED_RULES: &str = include_str!("../rules/local-rules.yar");
+pub const MAX_YARA_SCAN_BYTES: usize = 8 * 1024 * 1024;
+pub const YARA_SCAN_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -14,7 +21,7 @@ pub struct YaraStatus {
 }
 
 pub struct YaraEngine {
-    rules: Option<Rules>,
+    rules: Option<Arc<Rules>>,
     pub status: YaraStatus,
 }
 
@@ -34,7 +41,7 @@ pub fn compile_rules(source_name: &str, source: &str) -> Result<YaraEngine, Stri
                 rules_installed: false,
                 rule_count: 0,
                 source: source_name.into(),
-                note: "YARA-X is available. No approved rules are installed, so the detector produces no hits.".into(),
+                note: "YARA-X is available. No approved rules are installed, so the detector produces no hits. Scans are limited to 8 MiB and 5 seconds when rules are present.".into(),
             },
         });
     }
@@ -45,7 +52,7 @@ pub fn compile_rules(source_name: &str, source: &str) -> Result<YaraEngine, Stri
     let rules = compiler.build();
     let rule_count = rules.iter().count();
     Ok(YaraEngine {
-        rules: Some(rules),
+        rules: Some(Arc::new(rules)),
         status: YaraStatus {
             engine_available: true,
             rules_installed: rule_count > 0,
@@ -54,7 +61,9 @@ pub fn compile_rules(source_name: &str, source: &str) -> Result<YaraEngine, Stri
             note: if rule_count == 0 {
                 "YARA-X compiled an empty rule set.".into()
             } else {
-                format!("YARA-X compiled {rule_count} rule(s) from {source_name}.")
+                format!(
+                    "YARA-X compiled {rule_count} rule(s) from {source_name}. Each scan is limited to 8 MiB and 5 seconds."
+                )
             },
         },
     })
@@ -68,12 +77,57 @@ pub fn scan_bytes(engine: &YaraEngine, data: &[u8]) -> Result<Vec<String>, Strin
     let Some(rules) = &engine.rules else {
         return Ok(Vec::new());
     };
-    let mut scanner = Scanner::new(rules);
-    let results = scanner
-        .scan(data)
-        .map_err(|err| format!("YARA scan failed: {err}"))?;
-    Ok(results
-        .matching_rules()
-        .map(|rule| rule.identifier().to_string())
-        .collect())
+    if data.len() > MAX_YARA_SCAN_BYTES {
+        return Err(format!(
+            "YARA scan refused: input is {} bytes, limit is {MAX_YARA_SCAN_BYTES} bytes",
+            data.len()
+        ));
+    }
+    let rules = Arc::clone(rules);
+    let payload = data.to_vec();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let outcome = (|| {
+            let mut scanner = Scanner::new(rules.as_ref());
+            let results = scanner
+                .scan(&payload)
+                .map_err(|err| format!("YARA scan failed: {err}"))?;
+            Ok(results
+                .matching_rules()
+                .map(|rule| rule.identifier().to_string())
+                .collect::<Vec<_>>())
+        })();
+        let _ = tx.send(outcome);
+    });
+    match rx.recv_timeout(YARA_SCAN_TIMEOUT) {
+        Ok(outcome) => outcome,
+        Err(_) => Err(format!(
+            "YARA scan timed out after {} seconds",
+            YARA_SCAN_TIMEOUT.as_secs()
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_oversized_input_when_rules_exist() {
+        let engine = compile_rules(
+            "size-test.yar",
+            r#"
+rule oversized_guard {
+  strings:
+    $a = "x"
+  condition:
+    $a
+}
+"#,
+        )
+        .unwrap();
+        let big = vec![b'x'; MAX_YARA_SCAN_BYTES + 1];
+        let err = scan_bytes(&engine, &big).unwrap_err();
+        assert!(err.contains("limit"));
+    }
 }
