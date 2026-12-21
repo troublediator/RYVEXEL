@@ -136,13 +136,26 @@ fn protected_roots() -> Vec<PathBuf> {
     roots.push(PathBuf::from("C:\\Program Files (x86)"));
     roots.push(PathBuf::from("C:\\Program Files\\WindowsApps"));
     roots.push(PathBuf::from("C:\\ProgramData"));
+    roots.push(PathBuf::from("C:\\System Volume Information"));
+    roots.push(PathBuf::from("C:\\$Recycle.Bin"));
+    roots.push(PathBuf::from("C:\\Recovery"));
+    roots.push(PathBuf::from("C:\\PerfLogs"));
+    roots.push(PathBuf::from("C:\\Boot"));
     if let Ok(profile) = std::env::var("USERPROFILE") {
         let profile = PathBuf::from(profile);
         roots.push(profile.join("Documents"));
         roots.push(profile.join("Desktop"));
         roots.push(profile.join("Downloads"));
+        roots.push(profile.join("Pictures"));
+        roots.push(profile.join("Videos"));
+        roots.push(profile.join("Music"));
     } else {
         roots.push(PathBuf::from("C:\\Users\\Public\\Documents"));
+        roots.push(PathBuf::from("C:\\Users\\Public\\Pictures"));
+        roots.push(PathBuf::from("C:\\Users\\Public\\Videos"));
+        roots.push(PathBuf::from("C:\\Users\\Public\\Music"));
+        roots.push(PathBuf::from("C:\\Users\\Public\\Desktop"));
+        roots.push(PathBuf::from("C:\\Users\\Public\\Downloads"));
     }
     roots
 }

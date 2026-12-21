@@ -66,7 +66,14 @@ export function DashboardPage() {
         ))}
       </div>
       <div style={{ marginTop: 16 }}>
-        <EmptyState detail="Protection status, installed applications, and cleanable space stay unavailable until those collections exist. No security percentage is shown." />
+        {!overview || overview.dataStatus === "notCollected" ? (
+          <EmptyState detail="Protection status, installed applications, and cleanable space stay unavailable until those collections exist. No security percentage is shown." />
+        ) : (
+          <p className="muted">
+            Protection status, installed applications, and cleanable space stay unavailable until
+            those collections exist. No security percentage is shown.
+          </p>
+        )}
       </div>
       {overview ? (
         <ul className="note-list">

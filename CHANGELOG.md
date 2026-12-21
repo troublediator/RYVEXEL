@@ -4,6 +4,9 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Workspace crates aligned to `0.1.1`.
+- Windows protected paths expanded (System Volume Information, Recycle Bin, Recovery, PerfLogs, Boot, Public user media folders, and Pictures/Videos/Music under the profile).
+- Cleanup refuses delete when the on-disk size no longer matches the preview snapshot.
 - Quarantine requires confirmation before the original file may be removed; integrity check for stored copies; source re-hash before delete.
 - Disk Analyzer lists duplicate member paths and wasted bytes without auto-delete; folder drill-in filters results.
 - Indicator database schema carries version and license fields; shipped database remains empty.

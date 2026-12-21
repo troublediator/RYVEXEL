@@ -56,5 +56,11 @@ fn windows_protected_locations_match_by_normalized_path() {
     assert!(is_protected_path(Path::new("C:\\Windows\\System32\\cmd.exe"), &[]));
     assert!(is_protected_path(Path::new("C:\\Program Files\\WindowsApps\\x"), &[]));
     assert!(is_protected_path(Path::new("C:\\ProgramData\\Package Cache\\x"), &[]));
+    assert!(is_protected_path(Path::new("C:\\System Volume Information\\WPSettings.dat"), &[]));
+    assert!(is_protected_path(Path::new("C:\\$Recycle.Bin\\S-1-5-18"), &[]));
+    assert!(is_protected_path(Path::new("C:\\Recovery\\OEM"), &[]));
+    assert!(is_protected_path(Path::new("C:\\Users\\Public\\Pictures\\photo.jpg"), &[]));
+    assert!(is_protected_path(Path::new("C:\\Users\\Public\\Videos\\clip.mp4"), &[]));
+    assert!(is_protected_path(Path::new("C:\\Users\\Public\\Music\\track.mp3"), &[]));
     assert!(!is_protected_path(Path::new("C:\\Users\\someone\\AppData\\Local\\Temp\\a.tmp"), &[]));
 }

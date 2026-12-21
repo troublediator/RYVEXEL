@@ -203,13 +203,23 @@ pub fn execute_cleanup(
         }
     }
 
+    let expected_sizes: std::collections::HashMap<String, i64> = categories
+        .iter()
+        .flat_map(|category| {
+            category
+                .files
+                .iter()
+                .map(|file| (file.path.clone(), file.size_bytes))
+        })
+        .collect();
+
     let mut deleted = 0_i64;
     let mut failed = 0_i64;
     let mut bytes = 0_i64;
     let mut failed_paths = Vec::new();
 
     for path in confirmed_paths {
-        match delete_one(path, &root_path, &allowed, &extra) {
+        match delete_one(path, &root_path, &allowed, &extra, &expected_sizes) {
             Ok(size) => {
                 deleted += 1;
                 bytes += size;
@@ -244,6 +254,7 @@ fn delete_one(
     root: &Path,
     allowed: &[String],
     extra: &[PathBuf],
+    expected_sizes: &std::collections::HashMap<String, i64>,
 ) -> Result<i64, AppError> {
     if !allowed.iter().any(|item| item == path) {
         return Err(AppError::invalid_argument(
@@ -264,6 +275,15 @@ fn delete_one(
         ));
     }
     let size = fs::metadata(&checked).map_err(io_error)?.len() as i64;
+    if let Some(expected) = expected_sizes.get(path) {
+        if *expected != size {
+            return Err(AppError::new(
+                "PATH_CHANGED",
+                "The file size no longer matches the cleanup preview, so it was not deleted.",
+                Some(checked.display().to_string()),
+            ));
+        }
+    }
     fs::remove_file(&checked).map_err(io_error)?;
     Ok(size)
 }
@@ -545,6 +565,23 @@ mod tests {
         assert_eq!(result.files_deleted, 1);
         assert!(!temp_file.exists());
         assert!(keep.exists());
+    }
+
+    #[test]
+    fn execute_skips_file_when_size_no_longer_matches_preview() {
+        let (dir, db, db_path) = setup();
+        let root = dir.path().join("scan");
+        fs::create_dir(&root).unwrap();
+        let temp_file = root.join("old.tmp");
+        fs::write(&temp_file, b"temp").unwrap();
+        let preview = preview_cleanup(&db, &db_path, root.to_str().unwrap()).unwrap();
+        let confirmed = vec![temp_file.to_string_lossy().into_owned()];
+        fs::write(&temp_file, b"temp-changed").unwrap();
+        let result = execute_cleanup(&db, &db_path, &preview.id, &confirmed, true).unwrap();
+        assert_eq!(result.files_deleted, 0);
+        assert_eq!(result.files_failed, 1);
+        assert!(temp_file.exists());
+        assert_eq!(result.failed_paths, confirmed);
     }
 
     #[test]
