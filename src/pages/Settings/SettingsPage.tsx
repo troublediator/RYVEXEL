@@ -30,6 +30,14 @@ export function SettingsPage() {
       })
       .catch((reason: unknown) => {
         if (!cancelled) {
+          // Keep language control usable when the desktop backend is absent.
+          setSettings({
+            loadMode: "balanced",
+            historySessionLimit: 50,
+            historyMaxAgeDays: 90,
+            hideStoreBlock: true,
+            uiLanguage: locale,
+          });
           setError(
             isAppError(reason)
               ? reason
@@ -44,7 +52,7 @@ export function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [messages.settings.loadError]);
+  }, [locale, messages.settings.loadError]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -80,12 +88,15 @@ export function SettingsPage() {
     if (!settings) {
       return;
     }
+    const previousError = error;
     setSettings({ ...settings, uiLanguage: next });
-    setError(null);
     try {
       await setLocale(next);
-      const saved = await getSettings();
-      setSettings(saved);
+      if (previousError?.code !== "IPC_UNAVAILABLE") {
+        const saved = await getSettings();
+        setSettings(saved);
+        setError(null);
+      }
     } catch (reason: unknown) {
       setError(
         isAppError(reason)
@@ -125,6 +136,8 @@ export function SettingsPage() {
             </select>
             <p className="muted">{messages.settings.languageHelp}</p>
           </div>
+          {error?.code === "IPC_UNAVAILABLE" ? null : (
+          <>
           <div className="field">
             <label htmlFor="load-mode">{messages.settings.loadMode}</label>
             <select
@@ -200,6 +213,8 @@ export function SettingsPage() {
             </button>
             {status ? <span className="status-text">{status}</span> : null}
           </div>
+          </>
+          )}
         </form>
       ) : error ? null : (
         <p className="muted">{messages.settings.loading}</p>

@@ -62,9 +62,17 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
 
   const setLocale = useCallback(async (next: Locale) => {
     setLocaleState(next);
-    const saved = await updateSettings({ uiLanguage: next });
-    if (isLocale(saved.uiLanguage)) {
-      setLocaleState(saved.uiLanguage);
+    try {
+      const saved = await updateSettings({ uiLanguage: next });
+      if (isLocale(saved.uiLanguage)) {
+        setLocaleState(saved.uiLanguage);
+      }
+    } catch (reason: unknown) {
+      // Preview without Tauri can still switch the in-session UI.
+      if (isAppError(reason) && reason.code === "IPC_UNAVAILABLE") {
+        return;
+      }
+      throw reason;
     }
   }, []);
 
