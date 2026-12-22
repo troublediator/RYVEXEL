@@ -4,6 +4,8 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Dashboard shows EmptyState only when overview data is not collected; partial data keeps muted honesty copy (no fake security percentage).
+- History empty-database honesty covered by Vitest (empty DB is not shown as a completed scan).
 - Quarantine requires confirmation before the original file may be removed; integrity check for stored copies; source re-hash before delete.
 - Disk Analyzer lists duplicate member paths and wasted bytes without auto-delete; folder drill-in filters results.
 - Indicator database schema carries version and license fields; shipped database remains empty.
