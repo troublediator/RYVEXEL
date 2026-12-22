@@ -4,6 +4,7 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Docs state Windows junction/reparse honesty: symlink skip when reported as symlink; NTFS junction behavior remains unverified on desktop.
 - Quarantine requires confirmation before the original file may be removed; integrity check for stored copies; source re-hash before delete.
 - Disk Analyzer lists duplicate member paths and wasted bytes without auto-delete; folder drill-in filters results.
 - Indicator database schema carries version and license fields; shipped database remains empty.

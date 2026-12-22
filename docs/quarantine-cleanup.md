@@ -40,4 +40,4 @@ Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, an
 
 ## Limits
 
-This pass is verified on Linux with temporary directories. Windows path APIs, recycle-bin emptying, and Windows ACL restriction of the quarantine directory are not verified here.
+This pass is verified on Linux with temporary directories. Windows path APIs, recycle-bin emptying, Windows junction/reparse handling on NTFS, and Windows ACL restriction of the quarantine directory are not verified on a Windows desktop here. Symbolic-link components are rejected when the host reports them as symlinks; that is not the same as proving junction-safe behavior on Windows.

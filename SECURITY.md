@@ -20,3 +20,4 @@ If you believe you found a vulnerability in this repository, open a private repo
 - The shipped indicator database and YARA rule set are empty by design until an approved source is provided.
 - Code signing is not present. Installers labeled unsigned must be treated as unsigned.
 - Windows desktop behavior is verified through CI builds and tests where configured; a CI pass is not the same as a manual desktop launch on a user’s machine.
+- Windows junctions and other NTFS reparse points are not claimed verified. Symlink rejection applies when the host reports a symlink; it does not prove junction-safe walks or deletes on Windows.
