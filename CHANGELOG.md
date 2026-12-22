@@ -4,6 +4,7 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Security Scanner Vitest: empty indicator database and zero stored findings are not presented as a clean-machine result.
 - Quarantine requires confirmation before the original file may be removed; integrity check for stored copies; source re-hash before delete.
 - Disk Analyzer lists duplicate member paths and wasted bytes without auto-delete; folder drill-in filters results.
 - Indicator database schema carries version and license fields; shipped database remains empty.
