@@ -6,11 +6,14 @@ export type AppError = {
 
 export type LoadMode = "low" | "balanced" | "performance";
 
+export type UiLanguage = "ru" | "en";
+
 export type AppSettings = {
   loadMode: LoadMode;
   historySessionLimit: number;
   historyMaxAgeDays: number;
   hideStoreBlock: boolean;
+  uiLanguage: UiLanguage;
 };
 
 export type SettingsPatch = {
@@ -18,6 +21,7 @@ export type SettingsPatch = {
   historySessionLimit?: number;
   historyMaxAgeDays?: number;
   hideStoreBlock?: boolean;
+  uiLanguage?: UiLanguage;
 };
 
 export type ScanSessionSummary = {

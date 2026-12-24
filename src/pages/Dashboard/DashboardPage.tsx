@@ -1,24 +1,26 @@
 import { useEffect, useState } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
 import { getSystemOverview } from "../../services/ipc";
 import type { AppError, SystemOverview } from "../../types/ipc";
 import { isAppError } from "../../types/ipc";
 
-const METRICS = [
-  "Computer status",
-  "Protection status",
-  "Last scan",
-  "Open detections",
-  "Disk space",
-  "Installed applications",
-  "Cleanable space",
-  "System load",
-] as const;
-
 export function DashboardPage() {
+  const { messages, t } = useLocale();
   const [overview, setOverview] = useState<SystemOverview | null>(null);
   const [error, setError] = useState<AppError | null>(null);
+
+  const metrics = [
+    messages.dashboard.metricComputer,
+    messages.dashboard.metricProtection,
+    messages.dashboard.metricLastScan,
+    messages.dashboard.metricDetections,
+    messages.dashboard.metricDisk,
+    messages.dashboard.metricApps,
+    messages.dashboard.metricCleanable,
+    messages.dashboard.metricLoad,
+  ] as const;
 
   useEffect(() => {
     let cancelled = false;
@@ -35,7 +37,7 @@ export function DashboardPage() {
               ? reason
               : {
                   code: "IPC_ERROR",
-                  message: "Overview could not be loaded.",
+                  message: messages.dashboard.loadError,
                   details: null,
                 },
           );
@@ -44,13 +46,13 @@ export function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [messages.dashboard.loadError]);
 
   return (
     <>
       <PageHeader
-        title="Dashboard"
-        description="This page shows only values from stored scans or from this machine. It does not invent a security percentage."
+        title={messages.dashboard.title}
+        description={messages.dashboard.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -58,15 +60,17 @@ export function DashboardPage() {
         </div>
       ) : null}
       <div className="metric-grid">
-        {METRICS.map((label) => (
+        {metrics.map((label) => (
           <article className="metric" key={label}>
             <div className="metric-label">{label}</div>
-            <div className="metric-value">{metricValue(label, overview)}</div>
+            <div className="metric-value">
+              {metricValue(label, overview, messages, t)}
+            </div>
           </article>
         ))}
       </div>
       <div style={{ marginTop: 16 }}>
-        <EmptyState detail="Protection status, installed applications, and cleanable space stay unavailable until those collections exist. No security percentage is shown." />
+        <EmptyState detail={messages.dashboard.emptyDetail} />
       </div>
       {overview ? (
         <ul className="note-list">
@@ -79,31 +83,46 @@ export function DashboardPage() {
   );
 }
 
-function metricValue(label: (typeof METRICS)[number], overview: SystemOverview | null): string {
+function metricValue(
+  label: string,
+  overview: SystemOverview | null,
+  messages: ReturnType<typeof useLocale>["messages"],
+  t: ReturnType<typeof useLocale>["t"],
+): string {
   if (!overview) {
-    return "Data is not available yet";
+    return messages.dashboard.statusUnavailable;
   }
-  if (label === "Computer status") {
+  if (label === messages.dashboard.metricComputer) {
     return overview.dataStatus === "partial"
-      ? "Partial data from stored scans or this machine"
-      : "Data is not available yet";
+      ? messages.dashboard.statusPartial
+      : messages.dashboard.statusUnavailable;
   }
-  if (label === "Protection status") {
-    return "Data is not available yet";
+  if (label === messages.dashboard.metricProtection) {
+    return messages.dashboard.statusUnavailable;
   }
-  if (label === "Last scan" && overview.lastScan) {
-    return `${overview.lastScan.status}: ${overview.lastScan.filesChecked} checked, ${overview.lastScan.filesSkipped} skipped`;
+  if (label === messages.dashboard.metricLastScan && overview.lastScan) {
+    return t(messages.dashboard.lastScanLine, {
+      status: overview.lastScan.status,
+      checked: overview.lastScan.filesChecked,
+      skipped: overview.lastScan.filesSkipped,
+    });
   }
-  if (label === "Open detections" && overview.threatCount !== null) {
-    return `${overview.threatCount} stored findings`;
+  if (label === messages.dashboard.metricDetections && overview.threatCount !== null) {
+    return t(messages.dashboard.detectionsLine, { count: overview.threatCount });
   }
-  if (label === "Disk space" && overview.drives.length > 0) {
+  if (label === messages.dashboard.metricDisk && overview.drives.length > 0) {
     return overview.drives
-      .map((drive) => `${drive.name}: ${drive.freeBytes} free of ${drive.totalBytes} bytes`)
+      .map((drive) =>
+        t(messages.dashboard.diskLine, {
+          name: drive.name,
+          free: drive.freeBytes,
+          total: drive.totalBytes,
+        }),
+      )
       .join("; ");
   }
-  if (label === "System load" && overview.loadLabel) {
+  if (label === messages.dashboard.metricLoad && overview.loadLabel) {
     return overview.loadLabel;
   }
-  return "Data is not available yet";
+  return messages.dashboard.statusUnavailable;
 }

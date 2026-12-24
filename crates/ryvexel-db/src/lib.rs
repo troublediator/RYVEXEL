@@ -29,7 +29,7 @@ pub use scans::{
     DetectedFileInsert, DetectedFileRecord, DiskFolderTotal, DiskTypeTotal, DuplicateGroupInsert,
     DuplicateGroupRecord, FileMetadataInsert, ScanSessionRecord,
 };
-pub use settings::{AppSettings, SettingsPatch};
+pub use settings::{AppSettings, SettingsPatch, DEFAULT_UI_LANGUAGE};
 pub use threats::{SessionAnalysisFile, ThreatDetectionInsert, ThreatDetectionRecord};
 
 #[derive(Debug)]
@@ -155,6 +155,7 @@ impl Database {
                 "false"
             },
         )?;
+        self.write_setting_if_absent("ui_language", &defaults.ui_language)?;
         Ok(())
     }
 
@@ -189,11 +190,21 @@ impl Database {
                 )))
             }
         };
+        // Older databases may lack ui_language; seed the default and continue.
+        let ui_language = match self.read_setting("ui_language") {
+            Ok(value) => value,
+            Err(DbError::Unavailable(_)) => {
+                self.write_setting_if_absent("ui_language", DEFAULT_UI_LANGUAGE)?;
+                DEFAULT_UI_LANGUAGE.to_string()
+            }
+            Err(err) => return Err(err),
+        };
         let settings = AppSettings {
             load_mode,
             history_session_limit,
             history_max_age_days,
             hide_store_block,
+            ui_language,
         };
         settings.validate()?;
         Ok(settings)
@@ -223,6 +234,7 @@ impl Database {
                 "false"
             },
         )?;
+        write_setting(&tx, "ui_language", &next.ui_language)?;
         tx.commit()?;
         Ok(next)
     }

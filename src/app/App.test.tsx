@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { en } from "../i18n/messages";
 import { App } from "./App";
 import { NAV_ITEMS } from "./navigation";
 
@@ -25,8 +26,17 @@ vi.mock("../services/ipc", () => ({
       historySessionLimit: 50,
       historyMaxAgeDays: 90,
       hideStoreBlock: true,
+      uiLanguage: "en",
     }),
-  updateSettings: (patch: unknown) => Promise.resolve(patch),
+  updateSettings: (patch: unknown) =>
+    Promise.resolve({
+      loadMode: "balanced",
+      historySessionLimit: 50,
+      historyMaxAgeDays: 90,
+      hideStoreBlock: true,
+      uiLanguage: "en",
+      ...(typeof patch === "object" && patch !== null ? patch : {}),
+    }),
   getLatestDiskAnalysis: () => Promise.resolve(null),
   getLatestScan: () => Promise.resolve(null),
   listMountedFilesystems: () =>
@@ -190,10 +200,13 @@ describe("navigation", () => {
   it("opens every specification section", async () => {
     const user = userEvent.setup();
     renderApp();
+    expect(await screen.findByTestId("nav-dashboard")).toBeInTheDocument();
 
     for (const item of NAV_ITEMS) {
       await user.click(screen.getByTestId(item.testId));
-      expect(screen.getByRole("heading", { level: 1, name: item.label })).toBeInTheDocument();
+      expect(
+        await screen.findByRole("heading", { level: 1, name: en.nav[item.labelKey] }),
+      ).toBeInTheDocument();
     }
   });
 
@@ -218,9 +231,9 @@ describe("navigation", () => {
     expect(screen.getAllByText(/not a clean-machine result/i).length).toBeGreaterThan(0);
   });
 
-  it("keeps cleanup categories empty until a real preview", () => {
+  it("keeps cleanup categories empty until a real preview", async () => {
     renderApp("/cleanup");
-    expect(screen.getByRole("button", { name: "Preview directory" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Preview directory" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /delete selected/i })).not.toBeInTheDocument();
     expect(screen.getByTestId("empty-state")).toHaveTextContent(
       "Categories stay empty until a real directory preview finds files",

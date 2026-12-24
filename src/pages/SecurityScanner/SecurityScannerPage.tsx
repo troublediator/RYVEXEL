@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { EmptyState } from "../../components/EmptyState";
 import { FileTable } from "../../components/FileTable";
 import { PageHeader } from "../../components/PageHeader";
+import { useLocale } from "../../i18n/LocaleContext";
 import {
   cancelScan,
   getLatestScan,
@@ -22,6 +23,7 @@ import {
 } from "../../types/ipc";
 
 export function SecurityScannerPage() {
+  const { messages, t } = useLocale();
   const [root, setRoot] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [results, setResults] = useState<ScanResultsResponse | null>(null);
@@ -119,7 +121,7 @@ export function SecurityScannerPage() {
       setError(
         isAppError(reason)
           ? reason
-          : { code: "IPC_ERROR", message: "Directory walk could not start.", details: null },
+          : { code: "IPC_ERROR", message: messages.scanner.startError, details: null },
       );
     }
   }
@@ -132,8 +134,8 @@ export function SecurityScannerPage() {
   return (
     <>
       <PageHeader
-        title="Security Scanner"
-        description="Scan one selected directory with the local detector. This page shows only stored results. It does not promise complete detection and does not replace Microsoft Defender."
+        title={messages.scanner.title}
+        description={messages.scanner.description}
       />
       {error ? (
         <div className="error-banner" role="alert">
@@ -141,19 +143,21 @@ export function SecurityScannerPage() {
         </div>
       ) : null}
       <section className="panel">
-        <h2>Quick Scan and Full Scan</h2>
-        <p className="muted">
-          These profiles scan only roots that exist on this host. Missing Windows locations are listed as unavailable. An empty indicator database is not a clean-machine result.
-        </p>
+        <h2>{messages.scanner.profilesTitle}</h2>
+        <p className="muted">{messages.scanner.profilesHelp}</p>
         {profiles.map((profile) => (
           <div key={profile.kind} style={{ marginTop: 12 }}>
             <button
               className="button"
               type="button"
               disabled={busy || paused || profile.roots.length === 0}
-              onClick={() => beginScan(() => startProfileScan(profile.kind === "full" ? "full" : "quick"))}
+              onClick={() =>
+                beginScan(() => startProfileScan(profile.kind === "full" ? "full" : "quick"))
+              }
             >
-              {profile.kind === "full" ? "Full Scan" : "Quick Scan"}
+              {profile.kind === "full"
+                ? messages.scanner.fullScan
+                : messages.scanner.quickScan}
             </button>
             <ul className="note-list">
               {profile.roots.map((item) => (
@@ -175,18 +179,18 @@ export function SecurityScannerPage() {
       </section>
       <form className="panel form-grid" onSubmit={onScan} style={{ marginTop: 16 }}>
         <div className="field">
-          <label htmlFor="scan-root">Directory path</label>
+          <label htmlFor="scan-root">{messages.common.directoryPath}</label>
           <input
             id="scan-root"
             value={root}
             onChange={(event) => setRoot(event.target.value)}
-            placeholder="/absolute/path"
+            placeholder={messages.common.pathPlaceholder}
             autoComplete="off"
           />
         </div>
         <div className="actions">
           <button className="button" type="submit" disabled={busy || root.trim() === ""}>
-            Scan directory
+            {messages.scanner.scanDirectory}
           </button>
           <button
             className="button secondary"
@@ -194,7 +198,7 @@ export function SecurityScannerPage() {
             disabled={!busy || !sessionId}
             onClick={() => sessionId && pauseScan(sessionId)}
           >
-            Pause
+            {messages.common.pause}
           </button>
           <button
             className="button secondary"
@@ -215,7 +219,7 @@ export function SecurityScannerPage() {
               });
             }}
           >
-            Resume
+            {messages.common.resume}
           </button>
           <button
             className="button secondary"
@@ -223,26 +227,31 @@ export function SecurityScannerPage() {
             disabled={(!busy && !paused) || !sessionId}
             onClick={() => sessionId && cancelScan(sessionId)}
           >
-            Cancel
+            {messages.common.cancel}
           </button>
         </div>
-        {busy ? <p className="status-text">Scanning {progressPath || root}</p> : null}
-        {paused ? (
-          <p className="status-text">Scan paused. A checkpoint was saved, and Resume continues from that checkpoint.</p>
+        {busy ? (
+          <p className="status-text">
+            {t(messages.scanner.scanning, { path: progressPath || root })}
+          </p>
         ) : null}
+        {paused ? <p className="status-text">{messages.scanner.paused}</p> : null}
       </form>
       <div style={{ marginTop: 16 }}>
         {results ? (
           <section className="panel">
             <p>
-              Session {results.session.status}: {results.session.filesChecked} files checked,{" "}
-              {results.session.filesSkipped} skipped.
+              {t(messages.scanner.sessionLine, {
+                status: results.session.status,
+                checked: results.session.filesChecked,
+                skipped: results.session.filesSkipped,
+              })}
             </p>
             <ThreatResults scan={results.threatScan} />
             <FileTable files={results.files} />
           </section>
         ) : (
-          <EmptyState detail="Choose a directory to scan. This page shows only stored results and does not show sample detections." />
+          <EmptyState detail={messages.scanner.emptyDetail} />
         )}
       </div>
     </>
@@ -250,19 +259,20 @@ export function SecurityScannerPage() {
 }
 
 function ThreatResults({ scan }: { scan: ScanResultsResponse["threatScan"] }) {
+  const { messages, t } = useLocale();
+
   if (!scan) {
-    return (
-      <p className="muted">
-        Threat detection results have not been stored for this session. No detections are invented.
-      </p>
-    );
+    return <p className="muted">{messages.scanner.threatMissing}</p>;
   }
 
   return (
     <>
       <p className="muted">
-        Analyzed {scan.filesAnalyzed} files, skipped {scan.filesSkipped}, corrupt PE files{" "}
-        {scan.corruptPeFiles}.
+        {t(messages.scanner.threatAnalyzed, {
+          analyzed: scan.filesAnalyzed,
+          skipped: scan.filesSkipped,
+          corrupt: scan.corruptPeFiles,
+        })}
       </p>
       <ul className="note-list">
         {scan.status.notes.map((note) => (
@@ -270,23 +280,28 @@ function ThreatResults({ scan }: { scan: ScanResultsResponse["threatScan"] }) {
         ))}
       </ul>
       <p className="muted">
-        Authenticode: {scan.status.authenticode}. YARA rules installed:{" "}
-        {scan.status.yara.rulesInstalled ? "yes" : "no"}. Indicator database installed:{" "}
-        {scan.status.indicatorDatabaseInstalled ? "yes" : "no"}. Version{" "}
-        {scan.status.indicatorVersion || "unspecified"}. License{" "}
-        {scan.status.indicatorLicense || "unspecified"}.
+        {t(messages.scanner.authenticodeLine, {
+          authenticode: scan.status.authenticode,
+          yara: scan.status.yara.rulesInstalled ? messages.yes : messages.no,
+          indicators: scan.status.indicatorDatabaseInstalled ? messages.yes : messages.no,
+          version: scan.status.indicatorVersion || messages.notAvailable,
+          license: scan.status.indicatorLicense || messages.notAvailable,
+        })}
       </p>
-      <h2>Stored findings</h2>
+      <h2>{messages.scanner.storedFindings}</h2>
       {scan.detections.length === 0 ? (
-        <p className="muted">
-          No findings were stored for this session. That is not a statement that the files are clean.
-        </p>
+        <p className="muted">{messages.scanner.noFindings}</p>
       ) : (
         <ul className="note-list">
           {scan.detections.map((detection) => (
             <li key={detection.id}>
-              {detection.wording} {detection.path}. Severity {detection.severity}, confidence{" "}
-              {detection.confidence}. Source {detection.ruleSource}.
+              {t(messages.scanner.findingLine, {
+                wording: detection.wording,
+                path: detection.path,
+                severity: detection.severity,
+                confidence: detection.confidence,
+                source: detection.ruleSource,
+              })}
             </li>
           ))}
         </ul>

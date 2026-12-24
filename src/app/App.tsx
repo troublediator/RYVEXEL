@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { LocaleProvider } from "../i18n/LocaleContext";
 import { AppShell } from "../layouts/AppShell";
 import { ApplicationManagerPage } from "../pages/ApplicationManager/ApplicationManagerPage";
 import { CleanupPage } from "../pages/Cleanup/CleanupPage";
@@ -12,19 +13,21 @@ import { SystemMonitorPage } from "../pages/SystemMonitor/SystemMonitorPage";
 
 export function App() {
   return (
-    <Routes>
-      <Route element={<AppShell />}>
-        <Route index element={<DashboardPage />} />
-        <Route path="security-scanner" element={<SecurityScannerPage />} />
-        <Route path="disk-analyzer" element={<DiskAnalyzerPage />} />
-        <Route path="application-manager" element={<ApplicationManagerPage />} />
-        <Route path="system-monitor" element={<SystemMonitorPage />} />
-        <Route path="cleanup" element={<CleanupPage />} />
-        <Route path="quarantine" element={<QuarantinePage />} />
-        <Route path="history" element={<HistoryPage />} />
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+    <LocaleProvider>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="security-scanner" element={<SecurityScannerPage />} />
+          <Route path="disk-analyzer" element={<DiskAnalyzerPage />} />
+          <Route path="application-manager" element={<ApplicationManagerPage />} />
+          <Route path="system-monitor" element={<SystemMonitorPage />} />
+          <Route path="cleanup" element={<CleanupPage />} />
+          <Route path="quarantine" element={<QuarantinePage />} />
+          <Route path="history" element={<HistoryPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </LocaleProvider>
   );
 }

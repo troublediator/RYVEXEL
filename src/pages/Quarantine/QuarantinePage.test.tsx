@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LocaleProvider } from "../../i18n/LocaleContext";
 import { QuarantinePage } from "./QuarantinePage";
 
 const quarantineSelectedFile = vi.fn();
@@ -17,6 +18,15 @@ vi.mock("../../services/ipc", () => ({
   restoreQuarantineItem: vi.fn(),
   deleteQuarantineItem: vi.fn(),
   verifyQuarantineItem: vi.fn(),
+  getSettings: () =>
+    Promise.resolve({
+      loadMode: "balanced",
+      historySessionLimit: 50,
+      historyMaxAgeDays: 90,
+      hideStoreBlock: true,
+      uiLanguage: "en",
+    }),
+  updateSettings: (patch: unknown) => Promise.resolve(patch),
 }));
 
 describe("QuarantinePage", () => {
@@ -26,7 +36,11 @@ describe("QuarantinePage", () => {
   });
 
   it("keeps quarantine disabled until the original-removal confirm is checked", async () => {
-    render(<QuarantinePage />);
+    render(
+      <LocaleProvider>
+        <QuarantinePage />
+      </LocaleProvider>,
+    );
     const path = await screen.findByLabelText("File path");
     const reason = screen.getByLabelText("Reason");
     const submit = screen.getByRole("button", { name: "Quarantine file" });

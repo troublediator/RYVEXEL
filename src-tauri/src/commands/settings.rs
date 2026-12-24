@@ -22,6 +22,7 @@ pub fn update_settings(state: State<AppState>, patch: SettingsPatch) -> Result<A
         "historySessionLimit": patch.history_session_limit,
         "historyMaxAgeDays": patch.history_max_age_days,
         "hideStoreBlock": patch.hide_store_block,
+        "uiLanguage": patch.ui_language,
     }))
     .map_err(|err| AppError::new("INVALID_ARGUMENT", "Settings payload could not be read.", Some(err.to_string())))?;
     if encoded.len() > MAX_PATCH_JSON {
@@ -32,6 +33,13 @@ pub fn update_settings(state: State<AppState>, patch: SettingsPatch) -> Result<A
     if let Some(mode) = &patch.load_mode {
         if mode.len() > 32 || mode.chars().any(|ch| ch.is_control()) {
             return Err(AppError::invalid_argument("loadMode is not valid."));
+        }
+    }
+    if let Some(lang) = &patch.ui_language {
+        if lang != "ru" && lang != "en" {
+            return Err(AppError::invalid_argument(
+                "uiLanguage must be ru or en.",
+            ));
         }
     }
 
