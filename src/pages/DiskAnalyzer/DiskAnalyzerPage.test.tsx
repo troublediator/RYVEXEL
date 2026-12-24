@@ -68,7 +68,7 @@ describe("DiskAnalyzerPage", () => {
       grouping: null,
       threatDetection: "notRun",
     });
-    render(<DiskAnalyzerPage />);
+    render(<LocaleProvider><DiskAnalyzerPage /></LocaleProvider>);
     expect(
       await screen.findByText(
         /This directory walk does not classify files as threats/,
