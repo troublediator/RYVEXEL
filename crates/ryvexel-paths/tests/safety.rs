@@ -58,3 +58,33 @@ fn windows_protected_locations_match_by_normalized_path() {
     assert!(is_protected_path(Path::new("C:\\ProgramData\\Package Cache\\x"), &[]));
     assert!(!is_protected_path(Path::new("C:\\Users\\someone\\AppData\\Local\\Temp\\a.tmp"), &[]));
 }
+
+
+#[test]
+fn rejects_windows_device_extended_and_oversized_paths() {
+    assert!(validate_absolute_path("C:\\\\?\\C:\\Windows\\System32\\cmd.exe").is_err());
+    assert!(validate_absolute_path("\\\\?\\C:\\Windows\\System32\\cmd.exe").is_err());
+    assert!(validate_absolute_path("\\\\.\\PhysicalDrive0").is_err());
+    assert!(validate_absolute_path(&format!("/{}/", "a".repeat(4096))).is_err());
+    assert!(validate_absolute_path("/tmp/\u{0007}evil").is_err());
+}
+
+
+
+#[cfg(not(windows))]
+#[test]
+fn path_containment_respects_case_sensitive_filesystems() {
+    use ryvexel_paths::path_is_within;
+    use std::path::Path;
+
+    assert!(!path_is_within(
+        Path::new("/tmp/case-sensitive/file.txt"),
+        Path::new("/tmp/Case-Sensitive"),
+    ));
+    assert!(path_is_within(
+        Path::new("/tmp/Case-Sensitive/file.txt"),
+        Path::new("/tmp/Case-Sensitive"),
+    ));
+}
+
+

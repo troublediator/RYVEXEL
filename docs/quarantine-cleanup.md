@@ -5,9 +5,9 @@ This slice copies a selected file into the application data directory, verifies 
 ## Quarantine
 
 1. The path must be absolute, must not contain `..`, and must not be a UNC or device path.
-2. Symbolic links are not followed.
+2. Symbolic links and symlink components are not followed.
 3. Protected locations, the database directory, and the quarantine store are rejected.
-4. Quarantine requires an explicit confirmation that the original may be removed after a verified copy exists.
+4. Quarantine requires explicit confirmation that the original may be removed after a verified copy exists.
 5. The file is hashed, copied under the record id, and hashed again. The source is re-hashed immediately before delete.
 6. Metadata stores the original path, hash, reason, and time.
 7. The original is removed only after the hashes match and confirmation was given.
@@ -17,7 +17,7 @@ This slice copies a selected file into the application data directory, verifies 
 11. Restore writes only to the stored original path, after that path is checked again.
 12. An occupied original path is not overwritten unless overwrite is confirmed.
 13. Quarantine, restore, and permanent deletion require confirmation in the UI.
-14. Quarantine files are stored without an execute bit on this Linux host and are not launched.
+14. Quarantine store directories and files use restrictive POSIX permissions on Unix. On Windows, `icacls` removes inherited ACLs and grants Full rights to the current user. This is best-effort ACL hardening, not a sandbox.
 
 ## Cleanup
 
@@ -32,12 +32,12 @@ The user selects a real directory. Preview walks that directory and classifies o
 
 Recycle Bin and Temporary Update Files stay empty and marked as not deleted by this application. Empty categories stay empty until a scan finds files. No sizes are estimated.
 
-Deletion requires confirmation. Each path must have been in that preview, must still pass the path check, must stay inside the preview root, and must not be a protected location.
+Deletion requires confirmation. Each path must have been in that preview, must still pass the path check, must stay inside the preview root, must not be protected, and must still match its preview size.
 
 ## Protected locations
 
-Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, and `/opt`. Windows protected roots include `Windows`, `System32`, `SysWOW64`, `Program Files`, `Program Files (x86)`, `WindowsApps`, `ProgramData`, and the current profile `Documents`, `Desktop`, and `Downloads` when `USERPROFILE` is set. Cleanup and quarantine refuse those locations.
+Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, and `/opt`. Windows protected roots include `Windows`, `System32`, `SysWOW64`, `Program Files`, `Program Files (x86)`, `WindowsApps`, `ProgramData`, and common user folders when `USERPROFILE` is set. Cleanup and quarantine refuse those locations.
 
 ## Limits
 
-This pass is verified on Linux with temporary directories. Windows path APIs, recycle-bin emptying, and Windows ACL restriction of the quarantine directory are not verified here.
+This pass is covered by Linux and Windows CI tests where configured, but a CI pass is not a manual Windows desktop verification. Windows junctions and other NTFS reparse points are not specially classified here. Symlink skips apply when the host reports a symlink; this does not prove junction-safe behavior on Windows. Recycle-bin emptying remains out of scope.

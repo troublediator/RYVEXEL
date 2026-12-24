@@ -1,6 +1,6 @@
 [package]
 name = "ryvexel-detect"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Local threat-detection pipeline that does not promise complete detection"
 license = "Apache-2.0"

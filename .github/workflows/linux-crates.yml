@@ -1,0 +1,18 @@
+name: Linux crate tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test path, database, intelligence and detector crates
+        run: cargo test -p ryvexel-paths -p ryvexel-db -p ryvexel-intel -p ryvexel-detect

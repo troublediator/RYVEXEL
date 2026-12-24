@@ -9,7 +9,9 @@ RYVEXEL is a local desktop tool. It does not replace Microsoft Defender or any o
 - User files are read on the host for scanning, hashing, cleanup preview, and quarantine.
 - Analyzed files are not executed or loaded as code by this application.
 - Quarantine copies a file, verifies SHA-256, and removes the original only after confirmation and a matching copy.
-- Cleanup deletes only paths that appeared in a confirmed preview and that pass path-safety checks.
+- On Windows, the quarantine store directory and stored files are restricted with `icacls` (inheritance removed, current user Full). This is best-effort host ACL hardening, not a sandbox or OS-level isolation.
+- Cleanup deletes only paths that appeared in a confirmed preview and that pass path-safety checks. The file size is rechecked against the preview before deletion.
+- Path containment is case-sensitive on Unix and case-insensitive on Windows. Symlink components are rejected when the host reports them as symlinks.
 
 ## Reporting
 
@@ -19,4 +21,5 @@ If you believe you found a vulnerability in this repository, open a private repo
 
 - The shipped indicator database and YARA rule set are empty by design until an approved source is provided.
 - Code signing is not present. Installers labeled unsigned must be treated as unsigned.
-- Windows desktop behavior is verified through CI builds and tests where configured; a CI pass is not the same as a manual desktop launch on a user’s machine.
+- Windows desktop behavior is verified through CI builds and tests where configured; a CI pass is not the same as a manual desktop launch on a user's machine.
+- Windows junctions and other NTFS reparse points are not claimed verified. Symlink rejection applies when the host reports a symlink; it does not prove junction-safe walks or deletes on Windows.

@@ -70,7 +70,11 @@ export function DashboardPage() {
         ))}
       </div>
       <div style={{ marginTop: 16 }}>
-        <EmptyState detail={messages.dashboard.emptyDetail} />
+        {!overview || overview.dataStatus === "notCollected" ? (
+          <EmptyState detail={messages.dashboard.emptyDetail} />
+        ) : (
+          <p className="muted">{messages.dashboard.emptyDetail}</p>
+        )}
       </div>
       {overview ? (
         <ul className="note-list">
