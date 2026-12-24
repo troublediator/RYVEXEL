@@ -49,7 +49,7 @@ describe("DashboardPage", () => {
       loadLabel: null,
       notes: ["Partial overview from stored scans."],
     });
-    render(<DashboardPage />);
+    render(<LocaleProvider><DashboardPage /></LocaleProvider>);
     expect(
       await screen.findByText(/Partial data from stored scans or this machine/),
     ).toBeInTheDocument();
