@@ -58,3 +58,14 @@ fn windows_protected_locations_match_by_normalized_path() {
     assert!(is_protected_path(Path::new("C:\\ProgramData\\Package Cache\\x"), &[]));
     assert!(!is_protected_path(Path::new("C:\\Users\\someone\\AppData\\Local\\Temp\\a.tmp"), &[]));
 }
+
+
+#[test]
+fn rejects_windows_device_extended_and_oversized_paths() {
+    assert!(validate_absolute_path("C:\\\\?\\C:\\Windows\\System32\\cmd.exe").is_err());
+    assert!(validate_absolute_path("\\\\?\\C:\\Windows\\System32\\cmd.exe").is_err());
+    assert!(validate_absolute_path("\\\\.\\PhysicalDrive0").is_err());
+    assert!(validate_absolute_path(&format!("/{}/", "a".repeat(4096))).is_err());
+    assert!(validate_absolute_path("/tmp/\u{0007}evil").is_err());
+}
+
