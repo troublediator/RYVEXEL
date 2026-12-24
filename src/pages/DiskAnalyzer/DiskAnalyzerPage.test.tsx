@@ -39,7 +39,7 @@ describe("DiskAnalyzerPage", () => {
         /No drive sizes are shown until that walk finishes/,
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Windows drive letters are not invented/)).toBeInTheDocument();
+    expect(screen.getByText(/No drive letters are shown/)).toBeInTheDocument();
   });
 
   it("states a walk does not classify threats and empty DB is not clean", async () => {
