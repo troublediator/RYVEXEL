@@ -1,11 +1,14 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LocaleProvider } from "../../i18n/LocaleContext";
 import { CleanupPage } from "./CleanupPage";
 
 const executeCleanupPreview = vi.fn();
 
 vi.mock("../../services/ipc", () => ({
+  getSettings: () => Promise.resolve({ uiLanguage: "en", loadMode: "balanced", historySessionLimit: 50, historyMaxAgeDays: 90, hideStoreBlock: true }),
+  updateSettings: (patch: unknown) => Promise.resolve(patch),
   getCleanupCategories: () => Promise.resolve([]),
   previewCleanupDirectory: () =>
     Promise.resolve({
@@ -45,7 +48,7 @@ describe("CleanupPage", () => {
       bytesFreed: 12,
       failedPaths: [],
     });
-    render(<CleanupPage />);
+    render(<LocaleProvider><CleanupPage /></LocaleProvider>);
 
     const root = await screen.findByLabelText("Directory path");
     await user.type(root, "/tmp/cleanup-root");
