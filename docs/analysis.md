@@ -2,9 +2,9 @@
 
 This slice walks one user-entered absolute directory and then groups walked files against stored application records.
 
-- The walk does not follow symlinks. A symlink is counted as skipped.
+- The walk does not follow symlinks. A symlink is counted as skipped (`symlink_not_followed`).
 - Directory identity uses Linux device and inode numbers to stop cycles.
-- Windows junction and reparse-point behavior is unverified.
+- Windows junctions and other reparse points are **not** specially classified on this host. Where the OS reports them as symlinks, they are skipped like other symlinks; other reparse forms are unverified on Windows desktop and must not be treated as proven-safe.
 - Allocated size on Linux is `st_blocks * 512` when metadata can be read.
 - Created, modified, and accessed timestamps are stored separately. Accessed time is not last-run time.
 - Duplicate detection groups by size, then SHA-256. Hard links share identity and do not add wasted bytes. The Disk Analyzer page lists member paths and wasted bytes. It does not delete duplicate files.
