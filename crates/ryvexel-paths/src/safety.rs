@@ -136,14 +136,28 @@ fn protected_roots() -> Vec<PathBuf> {
     roots.push(PathBuf::from("C:\\Program Files (x86)"));
     roots.push(PathBuf::from("C:\\Program Files\\WindowsApps"));
     roots.push(PathBuf::from("C:\\ProgramData"));
+    roots.push(PathBuf::from("C:\\System Volume Information"));
+    roots.push(PathBuf::from("C:\\$Recycle.Bin"));
+    roots.push(PathBuf::from("C:\\Recovery"));
+    roots.push(PathBuf::from("C:\\PerfLogs"));
+    roots.push(PathBuf::from("C:\\Boot"));
     if let Ok(profile) = std::env::var("USERPROFILE") {
         let profile = PathBuf::from(profile);
         roots.push(profile.join("Documents"));
         roots.push(profile.join("Desktop"));
         roots.push(profile.join("Downloads"));
-    } else {
-        roots.push(PathBuf::from("C:\\Users\\Public\\Documents"));
+        roots.push(profile.join("Pictures"));
+        roots.push(profile.join("Videos"));
+        roots.push(profile.join("Music"));
     }
+    // Always protect Public media folders (and when USERPROFILE is unset these
+    // also stand in for the usual user-data roots in tests and CI).
+    roots.push(PathBuf::from("C:\\Users\\Public\\Documents"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Pictures"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Videos"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Music"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Desktop"));
+    roots.push(PathBuf::from("C:\\Users\\Public\\Downloads"));
     roots
 }
 
@@ -155,5 +169,12 @@ fn normalize_for_compare(path: &Path) -> String {
     if value.len() > 1 {
         value = value.trim_end_matches('/').to_string();
     }
-    value.to_ascii_lowercase()
+    #[cfg(windows)]
+    {
+        value.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        value
+    }
 }
