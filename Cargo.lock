@@ -3671,7 +3671,7 @@ dependencies = [
 
 [[package]]
 name = "ryvexel-db"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -3683,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "ryvexel-detect"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ryvexel-paths",
  "serde",
@@ -3696,7 +3696,7 @@ dependencies = [
 
 [[package]]
 name = "ryvexel-intel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3705,7 +3705,7 @@ dependencies = [
 
 [[package]]
 name = "ryvexel-paths"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "sha2 0.10.9",
