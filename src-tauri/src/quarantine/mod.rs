@@ -104,7 +104,10 @@ pub fn quarantine_file(
     let id = Uuid::new_v4().to_string();
     let stored = store.join(&id);
     fs::copy(&source, &stored).map_err(io_error)?;
-    restrict_file(&stored)?;
+    if let Err(err) = restrict_file(&stored) {
+        let _ = fs::remove_file(&stored);
+        return Err(err);
+    }
 
     let copy_hash = sha256_file(&stored, &cancel)
         .map_err(path_error)?
