@@ -169,5 +169,12 @@ fn normalize_for_compare(path: &Path) -> String {
     if value.len() > 1 {
         value = value.trim_end_matches('/').to_string();
     }
-    value.to_ascii_lowercase()
+    #[cfg(windows)]
+    {
+        value.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        value
+    }
 }
