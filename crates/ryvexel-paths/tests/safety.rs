@@ -64,3 +64,20 @@ fn windows_protected_locations_match_by_normalized_path() {
     assert!(is_protected_path(Path::new("C:\\Users\\Public\\Music\\track.mp3"), &[]));
     assert!(!is_protected_path(Path::new("C:\\Users\\someone\\AppData\\Local\\Temp\\a.tmp"), &[]));
 }
+
+#[cfg(not(windows))]
+#[test]
+fn path_containment_respects_case_sensitive_filesystems() {
+    use ryvexel_paths::path_is_within;
+    use std::path::Path;
+
+    assert!(!path_is_within(
+        Path::new("/tmp/case-sensitive/file.txt"),
+        Path::new("/tmp/Case-Sensitive"),
+    ));
+    assert!(path_is_within(
+        Path::new("/tmp/Case-Sensitive/file.txt"),
+        Path::new("/tmp/Case-Sensitive"),
+    ));
+}
+
