@@ -81,7 +81,7 @@ describe("SecurityScannerPage", () => {
         corruptPeFiles: 0,
       },
     });
-    render(<SecurityScannerPage />);
+    render(<LocaleProvider><SecurityScannerPage /></LocaleProvider>);
     expect(
       await screen.findByText(
         /That is not a statement that the files are clean/,
