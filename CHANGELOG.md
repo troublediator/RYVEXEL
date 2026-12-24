@@ -4,6 +4,14 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Cleanup revalidates each selected file against the stored preview, including root containment, protected-path checks, and unchanged file size.
+- Path safety rejects Windows device/extended paths, control characters, oversized paths, and symlink components; containment respects case-sensitive Unix filesystems.
+- Quarantine store ACLs are restricted on Windows with icacls; failed file ACL hardening removes the orphaned copy.
+- Scanner and Disk Analyzer pause/cancel IPC errors are surfaced in the UI instead of being silently ignored.
+- Dashboard and History empty states distinguish uncollected data from partial measurements and an empty database.
+- Added regression coverage for cleanup confirmation, empty-data honesty, Windows device paths, interrupted walks, and multi-version application grouping.
+- Documentation explicitly records the unverified Windows junction/reparse behavior and ACL limits.
+
 - Settings: interface language Russian / English (`uiLanguage`), persisted in SQLite. Default is Russian when unset (not OS locale). Navigation, hub/Dashboard, and module pages use fluent RU/EN copy.
 - Quarantine requires confirmation before the original file may be removed; integrity check for stored copies; source re-hash before delete.
 - Disk Analyzer lists duplicate member paths and wasted bytes without auto-delete; folder drill-in filters results.
