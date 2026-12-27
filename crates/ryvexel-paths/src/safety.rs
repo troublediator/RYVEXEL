@@ -64,7 +64,7 @@ pub fn reject_symlink_components(path: &Path) -> Result<(), PathError> {
         current.push(component);
         if current.exists() {
             let metadata = fs::symlink_metadata(&current)?;
-            if metadata.file_type().is_symlink() {
+            if is_symlink_or_reparse(&metadata) {
                 return Err(PathError::Invalid(format!(
                     "path component is a symbolic link or reparse point: {}",
                     current.display()
