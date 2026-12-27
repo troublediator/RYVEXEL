@@ -4,10 +4,12 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -97,13 +99,31 @@ jobs:
               }
             }
           }
-          if ($copied.Count -eq 0) {
-            Write-Error "The Windows build did not produce an installer or RYVEXEL.exe."
+          $unique = @($copied | Sort-Object -Unique)
+          if ($unique -notcontains "RYVEXEL.exe") {
+            Write-Error "The Windows build did not produce the portable RYVEXEL.exe."
+            exit 1
+          }
+          $installer = Get-ChildItem $out -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $installer) {
+            Write-Error "The Windows build did not produce an NSIS setup installer."
             exit 1
           }
           Write-Host "Collected:"
-          $copied | Sort-Object -Unique | ForEach-Object { Write-Host $_ }
+          $unique | ForEach-Object { Write-Host $_ }
           Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "release-artifacts"
+          $files = Get-ChildItem $out -File | Sort-Object Name
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Path (Join-Path $out "SHA256SUMS.txt") -Encoding utf8
+          Get-Content (Join-Path $out "SHA256SUMS.txt")
 
       - name: Upload unsigned Windows build
         uses: actions/upload-artifact@v4
@@ -111,3 +131,12 @@ jobs:
           name: RYVEXEL-windows-unsigned
           path: release-artifacts/*
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Create draft GitHub release for version tags
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: release-artifacts/*

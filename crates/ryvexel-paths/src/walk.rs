@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::error::PathError;
-use crate::metadata::{collect_metadata, CollectedMetadata, FileIdentity};
+use crate::metadata::{collect_metadata, is_symlink_or_reparse, CollectedMetadata, FileIdentity};
 use crate::validate::validate_directory_root;
 
 #[derive(Debug, Clone)]
@@ -179,7 +179,7 @@ where
                 continue;
             }
         };
-        if dir_meta.file_type().is_symlink() {
+        if is_symlink_or_reparse(&dir_meta) {
             summary.files_skipped += 1;
             on_item(skipped_item(&dir, "symlink_not_followed".into()));
             continue;
@@ -299,7 +299,7 @@ fn process_entries<F, P>(
             }
         };
 
-        if metadata.file_type().is_symlink() {
+        if is_symlink_or_reparse(&metadata) {
             summary.files_skipped += 1;
             progress.files_skipped = summary.files_skipped;
             let collected = collect_metadata(&path, &metadata);

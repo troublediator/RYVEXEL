@@ -26,6 +26,22 @@ pub struct CollectedMetadata {
     pub is_symlink: bool,
 }
 
+pub(crate) fn is_symlink_or_reparse(metadata: &Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+        return metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 pub fn collect_metadata(path: &Path, metadata: &Metadata) -> CollectedMetadata {
     let name = path
         .file_name()
@@ -47,7 +63,7 @@ pub fn collect_metadata(path: &Path, metadata: &Metadata) -> CollectedMetadata {
         identity: file_identity(path, metadata),
         hardlink_count: hardlink_count(path, metadata),
         is_dir: metadata.is_dir(),
-        is_symlink: metadata.file_type().is_symlink(),
+        is_symlink: is_symlink_or_reparse(metadata),
     }
 }
 

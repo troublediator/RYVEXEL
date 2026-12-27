@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::PathError;
+use crate::metadata::is_symlink_or_reparse;
 
 const MAX_PATH_LEN: usize = 4096;
 
@@ -46,9 +47,9 @@ pub fn validate_existing_file(input: &str) -> Result<PathBuf, PathError> {
     reject_symlink_components(&path)?;
     let metadata = fs::symlink_metadata(&path)
         .map_err(|err| PathError::NotDirectory(format!("{} ({err})", path.display())))?;
-    if metadata.file_type().is_symlink() {
+    if is_symlink_or_reparse(&metadata) {
         return Err(PathError::Invalid(
-            "symbolic links are not followed for quarantine or deletion".into(),
+            "symbolic links and NTFS reparse points are not followed for quarantine or deletion".into(),
         ));
     }
     if !metadata.is_file() {
@@ -63,9 +64,9 @@ pub fn reject_symlink_components(path: &Path) -> Result<(), PathError> {
         current.push(component);
         if current.exists() {
             let metadata = fs::symlink_metadata(&current)?;
-            if metadata.file_type().is_symlink() {
+            if is_symlink_or_reparse(&metadata) {
                 return Err(PathError::Invalid(format!(
-                    "path component is a symbolic link: {}",
+                    "path component is a symbolic link or reparse point: {}",
                     current.display()
                 )));
             }
