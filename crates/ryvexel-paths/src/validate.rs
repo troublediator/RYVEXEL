@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::PathError;
+use crate::metadata::is_symlink_or_reparse;
 
 const MAX_PATH_LEN: usize = 4096;
 
@@ -35,9 +36,9 @@ pub fn validate_directory_root(input: &str) -> Result<PathBuf, PathError> {
     let metadata = fs::symlink_metadata(path).map_err(|err| {
         PathError::NotDirectory(format!("{} ({err})", path.display()))
     })?;
-    if metadata.file_type().is_symlink() {
+    if is_symlink_or_reparse(&metadata) {
         return Err(PathError::Invalid(
-            "selected root is a symlink; choose the real directory instead".into(),
+            "selected root is a symbolic link or NTFS reparse point; choose a real directory instead".into(),
         ));
     }
     if !metadata.is_dir() {
