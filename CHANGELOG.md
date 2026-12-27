@@ -4,6 +4,7 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Align package metadata and the Cargo lockfile to 0.1.2 so newly built artifacts match the published v0.1.2 release label.
 - Cleanup revalidates each selected file against the stored preview, including root containment, protected-path checks, and unchanged file size.
 - Path safety rejects Windows device/extended paths, control characters, oversized paths, and symlink components; containment respects case-sensitive Unix filesystems.
 - Quarantine store ACLs are restricted on Windows with icacls; failed file ACL hardening removes the orphaned copy.
