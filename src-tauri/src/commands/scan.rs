@@ -24,6 +24,10 @@ pub struct StartDirectoryRequest {
 #[serde(rename_all = "camelCase")]
 pub struct StartProfileRequest {
     pub kind: String,
+    #[serde(default)]
+    pub root: Option<String>,
+    #[serde(default)]
+    pub confirm_all_volumes: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,7 +96,26 @@ pub fn start_profile_scan(
     app: AppHandle,
     request: StartProfileRequest,
 ) -> Result<StartTaskResponse, AppError> {
-    let session_id = start_profile_task(app, &request.kind)?;
+    if !matches!(request.kind.as_str(), "quick" | "full") {
+        return Err(AppError::new(
+            "INVALID_ARGUMENT",
+            "Scan profile must be quick or full.",
+            None,
+        ));
+    }
+
+    let session_id = if let Some(root) = request.root.as_deref() {
+        start_directory_task(app, &request.kind, root, false)?
+    } else {
+        if cfg!(windows) && request.kind == "full" && !request.confirm_all_volumes {
+            return Err(AppError::new(
+                "FULL_SCAN_CONFIRMATION_REQUIRED",
+                "A full Windows volume scan can read every mounted drive and may take a long time. Select a specific directory, or explicitly confirm scanning all mounted volumes.",
+                None,
+            ));
+        }
+        start_profile_task(app, &request.kind)?
+    };
     Ok(StartTaskResponse { session_id })
 }
 
