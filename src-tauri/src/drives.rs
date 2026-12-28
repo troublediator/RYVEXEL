@@ -111,6 +111,14 @@ fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
     filesystems
 }
 
+fn drive_letters_from_mask(mask: u32) -> Vec<char> {
+    (0..26)
+        .filter_map(|index| {
+            (mask & (1_u32 << index) != 0).then_some((b'A' + index as u8) as char)
+        })
+        .collect()
+}
+
 #[cfg(target_os = "linux")]
 fn linux_mounted_filesystems() -> Vec<MountedFilesystem> {
     let Ok(text) = std::fs::read_to_string("/proc/self/mountinfo") else {
@@ -242,6 +250,17 @@ fn statvfs_bytes(path: &str) -> Option<(i64, i64)> {
 #[cfg(test)]
 mod tests {
     use super::list_mounted_filesystems;
+
+    #[test]
+    fn windows_drive_mask_maps_bits_to_letters() {
+        let mask = (1_u32 << 0) | (1_u32 << 2) | (1_u32 << 25);
+        assert_eq!(super::drive_letters_from_mask(mask), vec!['A', 'C', 'Z']);
+    }
+
+    #[test]
+    fn empty_windows_drive_mask_has_no_letters() {
+        assert!(super::drive_letters_from_mask(0).is_empty());
+    }
 
     #[test]
     fn mounted_volume_list_reports_real_host_roots() {
