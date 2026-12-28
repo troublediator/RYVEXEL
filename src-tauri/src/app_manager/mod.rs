@@ -455,10 +455,9 @@ mod windows_registry {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        list_residual_paths, parse_uninstall_records, path_is_under, refresh_inventory,
-        UninstallValueRecord,
-    };
+    use super::{list_residual_paths, parse_uninstall_records, path_is_under, UninstallValueRecord};
+    #[cfg(not(windows))]
+    use super::refresh_inventory;
     use ryvexel_db::{Database, DetectedFileInsert, FileMetadataInsert, InstalledAppInsert};
 
     fn record(
