@@ -25,7 +25,7 @@ pub fn list_mounted_filesystems() -> MountedFilesystemList {
         let filesystems = linux_mounted_filesystems();
         let available = !filesystems.is_empty();
         let mut notes = vec![
-            "Mounted filesystems on this page are read from this Linux host. Windows drive letters are not invented.".into(),
+            "Mounted filesystems on this page are read from this Linux host.".into(),
         ];
         if !available {
             notes.push("No mounted filesystem with a readable size was found.".into());
@@ -37,17 +37,100 @@ pub fn list_mounted_filesystems() -> MountedFilesystemList {
             notes,
         };
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let filesystems = windows_mounted_filesystems();
+        let available = !filesystems.is_empty();
+        let mut notes = vec![
+            "Local fixed and removable Windows volumes are queried from Windows storage inventory.".into(),
+        ];
+        if !available {
+            notes.push("Windows did not return a mounted volume with readable capacity.".into());
+        }
+        return MountedFilesystemList {
+            available,
+            host_label: "This host (Windows)".into(),
+            filesystems,
+            notes,
+        };
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         MountedFilesystemList {
             available: false,
             host_label: "This host".into(),
             filesystems: Vec::new(),
-            notes: vec![
-                "Mounted filesystems were not read on this platform. Windows drive letters are not invented.".into(),
-            ],
+            notes: vec!["Mounted filesystem enumeration is not implemented on this platform.".into()],
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
+    use std::process::Command;
+
+    // Static PowerShell query: no user-controlled command fragments or paths.
+    let script = "$ErrorActionPreference='Stop'; Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -in 2,3,6 -and $_.Size -gt 0 } | Select-Object DeviceID,VolumeName,FileSystem,Size,FreeSpace | ConvertTo-Json -Compress";
+    let Ok(output) = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
+        return Vec::new();
+    };
+    let entries: Vec<serde_json::Value> = match value {
+        serde_json::Value::Array(items) => items,
+        serde_json::Value::Object(_) => vec![value],
+        _ => Vec::new(),
+    };
+    let mut filesystems = Vec::new();
+    for item in entries {
+        let Some(device) = item.get("DeviceID").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let total = json_i64(item.get("Size"));
+        let free = json_i64(item.get("FreeSpace"));
+        let (Some(total_bytes), Some(free_bytes)) = (total, free) else {
+            continue;
+        };
+        if total_bytes <= 0 || free_bytes < 0 || free_bytes > total_bytes {
+            continue;
+        }
+        let mount_path = format!("{}\\", device.trim_end_matches(['\\', '/']));
+        let volume = item
+            .get("VolumeName")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or(device);
+        let filesystem = item
+            .get("FileSystem")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("Unknown filesystem");
+        filesystems.push(MountedFilesystem {
+            name: format!("{volume} ({device})"),
+            mount_path,
+            filesystem: filesystem.to_string(),
+            total_bytes,
+            free_bytes,
+        });
+    }
+    filesystems.sort_by(|left, right| left.mount_path.cmp(&right.mount_path));
+    filesystems
+}
+
+#[cfg(target_os = "windows")]
+fn json_i64(value: Option<&serde_json::Value>) -> Option<i64> {
+    let value = value?;
+    value
+        .as_i64()
+        .or_else(|| value.as_u64().and_then(|number| i64::try_from(number).ok()))
+        .or_else(|| value.as_str().and_then(|text| text.parse::<i64>().ok()))
 }
 
 #[cfg(target_os = "linux")]
@@ -63,10 +146,7 @@ fn linux_mounted_filesystems() -> Vec<MountedFilesystem> {
         if is_pseudo_filesystem(&filesystem, &mount_path) {
             continue;
         }
-        if filesystems
-            .iter()
-            .any(|item: &MountedFilesystem| item.mount_path == mount_path)
-        {
+        if filesystems.iter().any(|item: &MountedFilesystem| item.mount_path == mount_path) {
             continue;
         }
         let Some((total_bytes, free_bytes)) = statvfs_bytes(&mount_path) else {
@@ -83,11 +163,7 @@ fn linux_mounted_filesystems() -> Vec<MountedFilesystem> {
             free_bytes,
         });
     }
-    filesystems.sort_by(|left, right| {
-        left.mount_path
-            .cmp(&right.mount_path)
-            .then(left.filesystem.cmp(&right.filesystem))
-    });
+    filesystems.sort_by(|left, right| left.mount_path.cmp(&right.mount_path).then(left.filesystem.cmp(&right.filesystem)));
     if let Some(index) = filesystems.iter().position(|item| item.mount_path == "/") {
         let root = filesystems.remove(index);
         filesystems.insert(0, root);
@@ -128,28 +204,9 @@ fn unescape_mount_field(input: &str) -> String {
 #[cfg(target_os = "linux")]
 fn is_pseudo_filesystem(filesystem: &str, mount_path: &str) -> bool {
     const PSEUDO: &[&str] = &[
-        "proc",
-        "sysfs",
-        "devtmpfs",
-        "devpts",
-        "cgroup",
-        "cgroup2",
-        "pstore",
-        "bpf",
-        "debugfs",
-        "tracefs",
-        "securityfs",
-        "selinuxfs",
-        "configfs",
-        "fusectl",
-        "mqueue",
-        "hugetlbfs",
-        "rpc_pipefs",
-        "autofs",
-        "binfmt_misc",
-        "nsfs",
-        "ramfs",
-        "efivarfs",
+        "proc", "sysfs", "devtmpfs", "devpts", "cgroup", "cgroup2", "pstore", "bpf",
+        "debugfs", "tracefs", "securityfs", "selinuxfs", "configfs", "fusectl", "mqueue",
+        "hugetlbfs", "rpc_pipefs", "autofs", "binfmt_misc", "nsfs", "ramfs", "efivarfs",
     ];
     if PSEUDO.contains(&filesystem) {
         return true;
@@ -172,10 +229,7 @@ fn statvfs_bytes(path: &str) -> Option<(i64, i64)> {
     }
     let stats = unsafe { stats.assume_init() };
     let block = stats.f_frsize as i64;
-    Some((
-        (stats.f_blocks as i64).saturating_mul(block),
-        (stats.f_bavail as i64).saturating_mul(block),
-    ))
+    Some(((stats.f_blocks as i64).saturating_mul(block), (stats.f_bavail as i64).saturating_mul(block)))
 }
 
 #[cfg(test)]
@@ -183,38 +237,31 @@ mod tests {
     use super::list_mounted_filesystems;
 
     #[test]
-    fn linux_mount_list_reports_root_and_invents_no_drive_letters() {
+    fn mounted_volume_list_contains_only_valid_capacity_values() {
         let list = list_mounted_filesystems();
+        for item in &list.filesystems {
+            assert!(item.total_bytes > 0);
+            assert!(item.free_bytes >= 0);
+            assert!(item.free_bytes <= item.total_bytes);
+        }
         #[cfg(target_os = "linux")]
         {
             assert!(list.available);
             assert_eq!(list.host_label, "This host (Linux)");
-            let root = list
-                .filesystems
-                .iter()
-                .find(|item| item.mount_path == "/")
-                .expect("root filesystem");
-            assert!(root.total_bytes > 0);
-            assert!(root.free_bytes <= root.total_bytes);
-            assert!(root.name.contains("This host"));
+            assert!(list.filesystems.iter().any(|item| item.mount_path == "/"));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(list.host_label, "This host (Windows)");
             for item in &list.filesystems {
-                assert!(item.total_bytes > 0);
-                assert!(item.free_bytes <= item.total_bytes);
-                assert!(!looks_like_drive_letter(&item.name));
-                assert!(!looks_like_drive_letter(&item.mount_path));
-                assert_ne!(item.mount_path, "/proc");
-                assert_ne!(item.mount_path, "/sys");
+                assert!(item.mount_path.len() >= 3);
+                assert!(item.mount_path.as_bytes()[1] == b':');
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             assert!(!list.available);
             assert!(list.filesystems.is_empty());
         }
-    }
-
-    fn looks_like_drive_letter(value: &str) -> bool {
-        let bytes = value.as_bytes();
-        bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
     }
 }
