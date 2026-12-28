@@ -70,7 +70,7 @@ fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
     use std::process::Command;
 
     // Static PowerShell query: no user-controlled command fragments or paths.
-    let script = "$ErrorActionPreference='Stop'; Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -in 2,3,6 -and $_.Size -gt 0 } | Select-Object DeviceID,VolumeName,FileSystem,Size,FreeSpace | ConvertTo-Json -Compress";
+    let script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $ErrorActionPreference='Stop'; Get-CimInstance Win32_LogicalDisk | Where-Object { $_.DriveType -in 2,3,6 -and $_.Size -gt 0 } | Select-Object DeviceID,VolumeName,FileSystem,Size,FreeSpace | ConvertTo-Json -Compress";
     let Ok(output) = Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .output()
@@ -83,9 +83,9 @@ fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&output.stdout) else {
         return Vec::new();
     };
-    let entries: Vec<serde_json::Value> = match value {
-        serde_json::Value::Array(items) => items,
-        serde_json::Value::Object(_) => vec![value],
+    let entries: Vec<serde_json::Value> = match &value {
+        serde_json::Value::Array(items) => items.clone(),
+        serde_json::Value::Object(_) => vec![value.clone()],
         _ => Vec::new(),
     };
     let mut filesystems = Vec::new();
