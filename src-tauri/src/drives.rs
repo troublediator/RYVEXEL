@@ -75,11 +75,7 @@ fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
     let mask = unsafe { GetLogicalDrives() };
     let mut filesystems = Vec::new();
 
-    for index in 0..26 {
-        if mask & (1 << index) == 0 {
-            continue;
-        }
-        let letter = (b'A' + index as u8) as char;
+    for letter in drive_letters_from_mask(mask) {
         let mount_path = format!("{letter}:\\");
         let mut wide_path = mount_path.encode_utf16().collect::<Vec<_>>();
         wide_path.push(0);
