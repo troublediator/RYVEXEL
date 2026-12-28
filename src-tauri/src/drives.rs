@@ -70,8 +70,7 @@ pub fn list_mounted_filesystems() -> MountedFilesystemList {
 #[cfg(target_os = "windows")]
 fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
     use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-    use windows::Win32::System::SystemInformation::GetLogicalDrives;
+    use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetLogicalDrives};
 
     let mask = unsafe { GetLogicalDrives() };
     let mut filesystems = Vec::new();
