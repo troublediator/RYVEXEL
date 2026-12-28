@@ -37,17 +37,79 @@ pub fn list_mounted_filesystems() -> MountedFilesystemList {
             notes,
         };
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        let filesystems = windows_mounted_filesystems();
+        let available = !filesystems.is_empty();
+        let mut notes = vec![
+            "Mounted volumes are enumerated from the current Windows host. Removable and network volumes are included only when Windows reports readable capacity.".into(),
+        ];
+        if !available {
+            notes.push("No mounted Windows volume with readable capacity was found.".into());
+        }
+        return MountedFilesystemList {
+            available,
+            host_label: "This host (Windows)".into(),
+            filesystems,
+            notes,
+        };
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         MountedFilesystemList {
             available: false,
             host_label: "This host".into(),
             filesystems: Vec::new(),
             notes: vec![
-                "Mounted filesystems were not read on this platform. Windows drive letters are not invented.".into(),
+                "Mounted filesystem enumeration is not implemented on this platform.".into(),
             ],
         }
     }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::Win32::System::Environment::GetLogicalDrives;
+
+    let mask = unsafe { GetLogicalDrives() };
+    let mut filesystems = Vec::new();
+
+    for index in 0..26 {
+        if mask & (1 << index) == 0 {
+            continue;
+        }
+        let letter = (b'A' + index as u8) as char;
+        let mount_path = format!("{letter}:\\");
+        let mut wide_path = mount_path.encode_utf16().collect::<Vec<_>>();
+        wide_path.push(0);
+
+        let mut available_to_caller = 0_u64;
+        let mut total_bytes = 0_u64;
+        let mut total_free_bytes = 0_u64;
+        let result = unsafe {
+            GetDiskFreeSpaceExW(
+                PCWSTR(wide_path.as_ptr()),
+                Some(&mut available_to_caller),
+                Some(&mut total_bytes),
+                Some(&mut total_free_bytes),
+            )
+        };
+        if result.is_err() || total_bytes == 0 {
+            continue;
+        }
+
+        filesystems.push(MountedFilesystem {
+            name: format!("This host (Windows) {letter}:"),
+            mount_path,
+            filesystem: "Windows volume".into(),
+            total_bytes: total_bytes.min(i64::MAX as u64) as i64,
+            free_bytes: total_free_bytes.min(i64::MAX as u64) as i64,
+        });
+    }
+
+    filesystems
 }
 
 #[cfg(target_os = "linux")]
@@ -183,7 +245,7 @@ mod tests {
     use super::list_mounted_filesystems;
 
     #[test]
-    fn linux_mount_list_reports_root_and_invents_no_drive_letters() {
+    fn mounted_volume_list_reports_real_host_roots() {
         let list = list_mounted_filesystems();
         #[cfg(target_os = "linux")]
         {
@@ -206,7 +268,16 @@ mod tests {
                 assert_ne!(item.mount_path, "/sys");
             }
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(list.host_label, "This host (Windows)");
+            for item in &list.filesystems {
+                assert!(item.mount_path.ends_with(":\\"));
+                assert!(item.total_bytes > 0);
+                assert!(item.free_bytes <= item.total_bytes);
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         {
             assert!(!list.available);
             assert!(list.filesystems.is_empty());
