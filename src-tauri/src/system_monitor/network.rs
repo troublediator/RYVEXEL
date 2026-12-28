@@ -2,6 +2,7 @@
 //! Nothing here closes a connection or stops a process.
 
 use std::collections::BTreeMap;
+#[cfg(not(windows))]
 use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
