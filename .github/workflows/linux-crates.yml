@@ -15,4 +15,4 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Test path, database, intelligence and detector crates
-        run: cargo test -p ryvexel-paths -p ryvexel-db -p ryvexel-intel -p ryvexel-detect
+        run: cargo test --locked -p ryvexel-paths -p ryvexel-db -p ryvexel-intel -p ryvexel-detect

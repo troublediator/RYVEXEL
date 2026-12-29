@@ -53,14 +53,11 @@ jobs:
         run: npm ci
 
       - name: Frontend checks
-        run: |
-          npm run typecheck
-          npm run lint
-          npm run test
-          npm run build
+        # One command, so a failure in any step fails the job.
+        run: npm run check
 
       - name: Cargo tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       - name: Build unsigned Windows bundles
         run: npm run tauri build
