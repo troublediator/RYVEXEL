@@ -49,13 +49,13 @@ pub struct ExecuteCleanupRequest {
     pub confirmed: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_quarantine_items(state: State<AppState>) -> Result<QuarantineList, AppError> {
     let db = lock_db(&state)?;
     list_items(&db, &state.database_path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn quarantine_selected_file(
     state: State<AppState>,
     request: QuarantineFileRequest,
@@ -71,7 +71,7 @@ pub fn quarantine_selected_file(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn verify_quarantine_item(
     state: State<AppState>,
     request: QuarantineIdRequest,
@@ -80,7 +80,7 @@ pub fn verify_quarantine_item(
     verify_item_integrity(&db, &state.database_path, &request.id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn restore_quarantine_item(
     state: State<AppState>,
     request: QuarantineItemRequest,
@@ -95,7 +95,7 @@ pub fn restore_quarantine_item(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_quarantine_item(
     state: State<AppState>,
     request: QuarantineItemRequest,
@@ -104,12 +104,12 @@ pub fn delete_quarantine_item(
     delete_item(&db, &state.database_path, &request.id, request.confirmed)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_cleanup_categories() -> Vec<CleanupCategoryPreview> {
     empty_categories()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn preview_cleanup_directory(
     state: State<AppState>,
     request: PreviewCleanupRequest,
@@ -118,7 +118,7 @@ pub fn preview_cleanup_directory(
     preview_cleanup(&db, &state.database_path, &request.root)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn execute_cleanup_preview(
     state: State<AppState>,
     request: ExecuteCleanupRequest,

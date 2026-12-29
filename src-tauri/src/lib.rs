@@ -1,8 +1,6 @@
 mod app_manager;
 mod cleanup;
 mod commands;
-mod database;
-mod disk_analyzer;
 mod drives;
 mod error;
 mod events;
@@ -46,6 +44,11 @@ pub fn run() {
             let path = database_path(app.handle())?;
             let (db, outcome) = Database::open_or_recover(&path).map_err(AppError::from)?;
             tracing::info!(path = %path.display(), "opened local database");
+            if let Some(lock) = platform::acquire_instance_lock(&path) {
+                db.fail_interrupted_sessions(&scanner::utc_now())
+                    .map_err(AppError::from)?;
+                app.manage(lock);
+            }
             app.manage(AppState {
                 db: std::sync::Mutex::new(db),
                 open_outcome: outcome,

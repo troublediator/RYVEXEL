@@ -42,6 +42,8 @@ pub struct ScanResultsRequest {
     pub session_id: String,
     pub limit: Option<i64>,
     pub offset: Option<i64>,
+    #[serde(default)]
+    pub query: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,7 +77,7 @@ pub struct DiskAnalysisResponse {
     pub threat_detection: &'static str,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn start_scan(
     app: AppHandle,
     request: StartDirectoryRequest,
@@ -84,42 +86,44 @@ pub fn start_scan(
     Ok(StartTaskResponse { session_id })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_scan_profiles() -> Result<Vec<ScanProfile>, AppError> {
     let quick = scan_profile("quick").map_err(|message| AppError::new("INTERNAL", &message, None))?;
     let full = scan_profile("full").map_err(|message| AppError::new("INTERNAL", &message, None))?;
     Ok(vec![quick, full])
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn start_profile_scan(
     app: AppHandle,
     request: StartProfileRequest,
 ) -> Result<StartTaskResponse, AppError> {
-    if !matches!(request.kind.as_str(), "quick" | "full") {
-        return Err(AppError::new(
-            "INVALID_ARGUMENT",
-            "Scan profile must be quick or full.",
-            None,
-        ));
-    }
-
-    let session_id = if let Some(root) = request.root.as_deref() {
-        start_directory_task(app, &request.kind, root, false)?
-    } else {
-        if cfg!(windows) && request.kind == "full" && !request.confirm_all_volumes {
-            return Err(AppError::new(
-                "FULL_SCAN_CONFIRMATION_REQUIRED",
-                "A full Windows volume scan can read every mounted drive and may take a long time. Select a specific directory, or explicitly confirm scanning all mounted volumes.",
-                None,
-            ));
-        }
-        start_profile_task(app, &request.kind)?
+    let session_id = match profile_scope(&request)? {
+        Some(root) => start_directory_task(app, &request.kind, root, false)?,
+        None => start_profile_task(app, &request.kind)?,
     };
     Ok(StartTaskResponse { session_id })
 }
 
-#[tauri::command]
+/// Returns the explicit root, or `None` for the host-wide profile.
+fn profile_scope(request: &StartProfileRequest) -> Result<Option<&str>, AppError> {
+    if !matches!(request.kind.as_str(), "quick" | "full") {
+        return Err(AppError::invalid_argument("Scan profile must be quick or full."));
+    }
+    if let Some(root) = request.root.as_deref() {
+        return Ok(Some(root));
+    }
+    if request.kind == "full" && !request.confirm_all_volumes {
+        return Err(AppError::new(
+            "FULL_SCAN_CONFIRMATION_REQUIRED",
+            "A full scan can read every mounted volume and may take a long time. Select a specific directory, or explicitly confirm scanning all mounted volumes.",
+            None,
+        ));
+    }
+    Ok(None)
+}
+
+#[tauri::command(async)]
 pub fn start_disk_analysis(
     app: AppHandle,
     request: StartDirectoryRequest,
@@ -128,22 +132,22 @@ pub fn start_disk_analysis(
     Ok(StartTaskResponse { session_id })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn cancel_scan(state: State<AppState>, request: SessionRequest) -> Result<(), AppError> {
     cancel_task(&state, &request.session_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pause_scan(state: State<AppState>, request: SessionRequest) -> Result<(), AppError> {
     pause_task(&state, &request.session_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn resume_scan(app: tauri::AppHandle, request: SessionRequest) -> Result<(), AppError> {
     resume_directory_task(app, &request.session_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_scan_status(
     state: State<AppState>,
     request: SessionRequest,
@@ -156,13 +160,17 @@ pub fn get_scan_status(
         .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_scan_results(
     state: State<AppState>,
     request: ScanResultsRequest,
 ) -> Result<ScanResultsResponse, AppError> {
     let limit = request.limit.unwrap_or(100).clamp(1, 500);
     let offset = request.offset.unwrap_or(0).max(0);
+    let query = request.query.as_deref().unwrap_or("").trim();
+    if query.len() > 256 {
+        return Err(AppError::invalid_argument("The search text is too long."));
+    }
     let db = state
         .db
         .lock()
@@ -171,14 +179,14 @@ pub fn get_scan_results(
         .get_scan_session(&request.session_id)?
         .ok_or_else(|| AppError::new("INVALID_ARGUMENT", "Scan session was not found.", None))?;
     Ok(ScanResultsResponse {
-        total_files: db.detected_file_count(&request.session_id)?,
-        files: db.list_detected_files(&request.session_id, limit, offset)?,
+        total_files: db.search_detected_file_count(&request.session_id, query)?,
+        files: db.search_detected_files(&request.session_id, query, limit, offset)?,
         threat_scan: load_threat_snapshot(&db, &request.session_id)?,
         session,
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_disk_analysis(
     state: State<AppState>,
     request: SessionRequest,
@@ -214,7 +222,7 @@ fn disk_analysis_response(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_latest_disk_analysis(
     state: State<AppState>,
 ) -> Result<Option<DiskAnalysisResponse>, AppError> {
@@ -228,7 +236,7 @@ pub fn get_latest_disk_analysis(
     Ok(Some(disk_analysis_response(&db, session)?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_latest_scan(state: State<AppState>) -> Result<Option<ScanResultsResponse>, AppError> {
     let db = state
         .db
@@ -245,7 +253,7 @@ pub fn get_latest_scan(state: State<AppState>) -> Result<Option<ScanResultsRespo
     }))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn find_duplicates(
     state: State<AppState>,
     request: SessionRequest,
@@ -262,4 +270,34 @@ pub fn find_duplicates(
         ));
     }
     Ok(db.list_duplicate_groups(&request.session_id)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(value: serde_json::Value) -> StartProfileRequest {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn full_scan_needs_confirmation_or_a_root() {
+        let bare = parse(serde_json::json!({"kind": "full"}));
+        assert_eq!(profile_scope(&bare).unwrap_err().code, "FULL_SCAN_CONFIRMATION_REQUIRED");
+        let confirmed = parse(serde_json::json!({"kind": "full", "confirmAllVolumes": true}));
+        assert_eq!(profile_scope(&confirmed).unwrap(), None);
+        let scoped = parse(serde_json::json!({"kind": "full", "root": "/fixture"}));
+        assert_eq!(profile_scope(&scoped).unwrap(), Some("/fixture"));
+        // An empty root must stay a root, so validation rejects it.
+        let empty = parse(serde_json::json!({"kind": "full", "root": "", "confirmAllVolumes": true}));
+        assert_eq!(profile_scope(&empty).unwrap(), Some(""));
+    }
+
+    #[test]
+    fn unknown_profiles_are_rejected() {
+        let bad = parse(serde_json::json!({"kind": "disk", "confirmAllVolumes": true}));
+        assert_eq!(profile_scope(&bad).unwrap_err().code, "INVALID_ARGUMENT");
+        let quick = parse(serde_json::json!({"kind": "quick"}));
+        assert_eq!(profile_scope(&quick).unwrap(), None);
+    }
 }

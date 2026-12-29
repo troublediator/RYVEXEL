@@ -13,7 +13,7 @@ pub struct ResidualRequest {
     pub app_id: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_application_inventory(state: State<AppState>) -> Result<ApplicationInventory, AppError> {
     let db = state
         .db
@@ -22,7 +22,7 @@ pub fn get_application_inventory(state: State<AppState>) -> Result<ApplicationIn
     inventory_snapshot(&db)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn refresh_application_inventory(
     state: State<AppState>,
 ) -> Result<ApplicationInventory, AppError> {
@@ -33,7 +33,7 @@ pub fn refresh_application_inventory(
     refresh_inventory(&db)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_application_residuals(
     state: State<AppState>,
     request: ResidualRequest,

@@ -161,7 +161,8 @@ pub fn parse_uninstall_records(records: &[UninstallValueRecord]) -> Vec<Installe
             name: name.to_string(),
             publisher: clean_optional(record.publisher.as_deref()),
             version: clean_optional(record.display_version.as_deref()),
-            install_location: clean_optional(record.install_location.as_deref()),
+            install_location: clean_optional(record.install_location.as_deref())
+                .and_then(|value| clean_optional(Some(value.trim_matches('"')))),
             uninstall_command: clean_optional(record.uninstall_string.as_deref()),
             estimated_size_bytes: record
                 .estimated_size_kb
@@ -208,6 +209,11 @@ fn path_is_under(path: &str, root: &str) -> bool {
 }
 
 fn trim_trailing_separators(value: &str) -> String {
+    let value = value.trim_matches('"');
+    let bytes = value.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return value.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    }
     value.trim_end_matches(['/', '\\']).to_string()
 }
 
@@ -538,6 +544,14 @@ mod tests {
         assert!(apps
             .iter()
             .all(|app| app.uninstall_command.as_deref() == Some("fixture-uninstall --remove")));
+    }
+
+    #[test]
+    fn windows_install_locations_ignore_case_and_quotes() {
+        assert!(path_is_under(r"C:\Apps\Tool\a.exe", r#""c:/apps/tool\""#));
+        let mut quoted = record("HKLM", "k", "k", Some("Q"), None);
+        quoted.install_location = Some(r#""C:\Apps\Tool""#.into());
+        assert_eq!(parse_uninstall_records(&[quoted])[0].install_location.as_deref(), Some(r"C:\Apps\Tool"));
     }
 
     #[test]

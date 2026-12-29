@@ -5,7 +5,7 @@ use crate::drives::{list_mounted_filesystems as read_mounted_filesystems, Mounte
 use crate::overview::{build_overview, SystemOverview};
 use crate::state::AppState;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_system_overview(state: State<AppState>) -> Result<SystemOverview, AppError> {
     let db = state
         .db
@@ -15,7 +15,7 @@ pub fn get_system_overview(state: State<AppState>) -> Result<SystemOverview, App
     build_overview(&db, state.open_outcome.recovered_empty)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_mounted_filesystems() -> Result<MountedFilesystemList, AppError> {
     Ok(read_mounted_filesystems())
 }

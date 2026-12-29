@@ -1,7 +1,7 @@
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use ryvexel_db::{Database, ThreatDetectionInsert, ThreatDetectionRecord};
+use ryvexel_db::{Database, SessionAnalysisFile, ThreatDetectionInsert, ThreatDetectionRecord};
 use ryvexel_detect::{
     analyze_file, detector_status, shipped_engine, wording_claims_confirmation, AnalysisOutcome,
     DetectorStatus,
@@ -22,38 +22,84 @@ pub struct ThreatScanSnapshot {
     pub corrupt_pe_files: usize,
 }
 
+const FLUSH_EVERY: usize = 128;
+
+/// Runs `work` with database access, so file I/O can happen outside the lock.
+pub type DbAccess<'a> = &'a dyn Fn(&mut dyn FnMut(&Database) -> Result<(), AppError>) -> Result<(), AppError>;
+
+#[cfg(test)]
 pub fn analyze_session(db: &Database, session_id: &str) -> Result<ThreatScanSnapshot, AppError> {
+    analyze_session_scoped(&|work| work(db), session_id, None, &AtomicBool::new(false))?
+        .ok_or_else(|| AppError::new("INTERNAL", "Analysis was cancelled.", None))
+}
+
+#[cfg(test)]
+pub fn analyze_session_scoped(
+    access: DbAccess,
+    session_id: &str,
+    roots: Option<&[String]>,
+    cancel: &AtomicBool,
+) -> Result<Option<ThreatScanSnapshot>, AppError> {
+    analyze_session_throttled(access, session_id, roots, cancel, std::time::Duration::ZERO)
+}
+
+/// Analyze stored files, resting for `throttle` after each batch. Returns
+/// `None` when cancelled. With `roots`, a path outside them or reached
+/// through a link is skipped and never opened.
+pub fn analyze_session_throttled(
+    access: DbAccess,
+    session_id: &str,
+    roots: Option<&[String]>,
+    cancel: &AtomicBool,
+    throttle: std::time::Duration,
+) -> Result<Option<ThreatScanSnapshot>, AppError> {
     let engine = shipped_engine();
-    let files = db.list_session_analysis_files(session_id)?;
-    let cancel = AtomicBool::new(false);
+    let mut files: Vec<SessionAnalysisFile> = Vec::new();
+    access(&mut |db| {
+        files = db.list_session_analysis_files(session_id)?;
+        Ok(())
+    })?;
     let mut inserts = Vec::new();
+    let mut updates: Vec<(String, Option<String>, String)> = Vec::new();
     let mut files_analyzed = 0;
     let mut files_skipped = 0;
     let mut corrupt_pe_files = 0;
+    let flush = |updates: &mut Vec<(String, Option<String>, String)>| {
+        access(&mut |db| Ok(db.update_file_analyses(session_id, updates)?))?;
+        updates.clear();
+        Ok::<(), AppError>(())
+    };
 
     for file in files {
+        if cancel.load(Ordering::Relaxed) {
+            flush(&mut updates)?;
+            return Ok(None);
+        }
         if file.file_type != "file" {
             continue;
         }
-        match analyze_file(&engine, Path::new(&file.path), &cancel) {
+        let outcome = if roots.is_some_and(|roots| !crate::scanner::path_in_scope(&file.path, roots)) {
+            AnalysisOutcome::Skipped {
+                reason: "path is outside the scan scope".into(),
+            }
+        } else {
+            analyze_file(&engine, Path::new(&file.path), cancel)
+        };
+        if cancel.load(Ordering::Relaxed) {
+            flush(&mut updates)?;
+            return Ok(None);
+        }
+        match outcome {
             AnalysisOutcome::Skipped { reason } => {
                 files_skipped += 1;
-                let _ = db.update_file_analysis_status(session_id, &file.path, &reason);
+                updates.push((file.path, None, reason));
             }
             AnalysisOutcome::Analyzed(result) => {
                 files_analyzed += 1;
                 if result.analysis_status.starts_with("pe_corrupt") {
                     corrupt_pe_files += 1;
                 }
-                if let Some(hash) = &result.sha256 {
-                    db.update_file_hash(session_id, &file.path, hash, &result.analysis_status)?;
-                } else {
-                    db.update_file_analysis_status(
-                        session_id,
-                        &file.path,
-                        &result.analysis_status,
-                    )?;
-                }
+                updates.push((file.path, result.sha256, result.analysis_status));
                 for detection in result.detections {
                     if wording_claims_confirmation(&detection.wording) {
                         return Err(AppError::new(
@@ -76,28 +122,40 @@ pub fn analyze_session(db: &Database, session_id: &str) -> Result<ThreatScanSnap
                 }
             }
         }
+        if updates.len() >= FLUSH_EVERY {
+            flush(&mut updates)?;
+            if !throttle.is_zero() {
+                std::thread::sleep(throttle);
+            }
+        }
     }
+    flush(&mut updates)?;
 
-    db.replace_threat_detections(session_id, &inserts)?;
-    let snapshot = ThreatScanSnapshot {
-        status: detector_status(&engine),
-        detections: db.list_threat_detections(session_id)?,
-        files_analyzed,
-        files_skipped,
-        corrupt_pe_files,
-    };
-    db.put_scan_result(
-        session_id,
-        STATUS_METRIC,
-        &serde_json::to_string(&snapshot).map_err(|err| {
-            AppError::new(
-                "INTERNAL",
-                "Threat detection results could not be serialized.",
-                Some(err.to_string()),
-            )
-        })?,
-    )?;
-    Ok(snapshot)
+    let mut stored = None;
+    access(&mut |db| {
+        db.replace_threat_detections(session_id, &inserts)?;
+        let snapshot = ThreatScanSnapshot {
+            status: detector_status(&engine),
+            detections: db.list_threat_detections(session_id)?,
+            files_analyzed,
+            files_skipped,
+            corrupt_pe_files,
+        };
+        db.put_scan_result(
+            session_id,
+            STATUS_METRIC,
+            &serde_json::to_string(&snapshot).map_err(|err| {
+                AppError::new(
+                    "INTERNAL",
+                    "Threat detection results could not be serialized.",
+                    Some(err.to_string()),
+                )
+            })?,
+        )?;
+        stored = Some(snapshot);
+        Ok(())
+    })?;
+    Ok(stored)
 }
 
 pub fn load_snapshot(

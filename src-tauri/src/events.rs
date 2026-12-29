@@ -1,7 +1,5 @@
 //! Event names from the product specification, plus the pause/resume
 //! contract extension recorded in the architecture.
-//! Foundation registers the names. No scan, disk, or cleanup events are
-//! emitted until those modules exist.
 #![allow(dead_code)]
 
 pub const SCAN_STARTED: &str = "scan:started";

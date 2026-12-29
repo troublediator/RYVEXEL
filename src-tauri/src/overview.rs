@@ -31,8 +31,9 @@ pub fn build_overview(
     database_recovered_empty: bool,
 ) -> Result<SystemOverview, AppError> {
     let last_scan = db.latest_scan_session()?;
+    let app_count = db.list_installed_apps()?.len() as i64;
     let scan_session_count = db.scan_session_count()?;
-    let threat_count = if last_scan.is_some() {
+    let threat_count = if db.latest_scanner_session()?.is_some() {
         Some(db.open_detection_count()?)
     } else {
         None
@@ -42,7 +43,11 @@ pub fn build_overview(
 
     let mut notes = vec![
         "Dashboard values come from stored scans or from this host. No security percentage is calculated.".into(),
-        "Installed applications and cleanable space stay unavailable until those collections exist.".into(),
+        if app_count > 0 {
+            "Cleanable space stays unavailable because no system-wide cleanup estimate is collected.".into()
+        } else {
+            "Installed applications and cleanable space stay unavailable until those collections exist.".into()
+        },
         "A stored finding count is not a claim that the machine is clean. The shipped indicator database and YARA rules are empty.".into(),
     ];
     if last_scan.is_some() {
@@ -63,14 +68,14 @@ pub fn build_overview(
         );
     }
 
-    let collected = last_scan.is_some() || !drives.is_empty() || load_label.is_some();
+    let collected = app_count > 0 || last_scan.is_some() || !drives.is_empty() || load_label.is_some();
     Ok(SystemOverview {
         data_status: if collected { "partial" } else { "notCollected" },
         last_scan,
         scan_session_count,
         threat_count,
         drives,
-        installed_app_count: None,
+        installed_app_count: (app_count > 0).then_some(app_count),
         cleanable_bytes: None,
         load_label,
         notes,
@@ -100,5 +105,30 @@ fn host_load() -> Option<String> {
     #[cfg(not(target_os = "linux"))]
     {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overview_counts_stored_apps_and_ignores_disk_only_scans() {
+        let db = Database::open_in_memory().unwrap();
+        db.create_scan_session("disk", "balanced", "2026-12-21T00:00:00Z").unwrap();
+        db.insert_installed_app(&ryvexel_db::InstalledAppInsert {
+            source: "other".into(),
+            name: "Fixture".into(),
+            publisher: None,
+            version: None,
+            install_location: None,
+            uninstall_command: None,
+            estimated_size_bytes: None,
+            app_type: None,
+        })
+        .unwrap();
+        let overview = build_overview(&db, false).unwrap();
+        assert_eq!(overview.installed_app_count, Some(1));
+        assert!(overview.threat_count.is_none());
     }
 }

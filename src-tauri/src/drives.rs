@@ -70,7 +70,7 @@ pub fn list_mounted_filesystems() -> MountedFilesystemList {
 #[cfg(target_os = "windows")]
 fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
     use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetLogicalDrives};
+    use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 
     let mask = unsafe { GetLogicalDrives() };
     let mut filesystems = Vec::new();
@@ -95,10 +95,11 @@ fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
             continue;
         }
 
+        let drive_type = unsafe { GetDriveTypeW(PCWSTR(wide_path.as_ptr())) };
         filesystems.push(MountedFilesystem {
             name: format!("This host (Windows) {letter}:"),
             mount_path,
-            filesystem: "Windows volume".into(),
+            filesystem: windows_drive_kind(drive_type).into(),
             total_bytes: total_bytes.min(i64::MAX as u64) as i64,
             free_bytes: total_free_bytes.min(i64::MAX as u64) as i64,
         });
@@ -107,6 +108,31 @@ fn windows_mounted_filesystems() -> Vec<MountedFilesystem> {
     filesystems
 }
 
+const NETWORK_VOLUME: &str = "Windows network volume";
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn windows_drive_kind(drive_type: u32) -> &'static str {
+    match drive_type {
+        2 => "Windows removable volume",
+        3 => "Windows fixed volume",
+        4 => NETWORK_VOLUME,
+        5 => "Windows optical volume",
+        6 => "Windows RAM disk",
+        _ => "Windows volume",
+    }
+}
+
+/// Full Scan covers local volumes only.
+pub fn is_local_scan_volume(volume: &MountedFilesystem) -> bool {
+    let kind = volume.filesystem.as_str();
+    !(kind == NETWORK_VOLUME
+        || kind.starts_with("nfs")
+        || kind == "fuse"
+        || kind.starts_with("fuse.")
+        || matches!(kind, "cifs" | "smb3" | "smbfs" | "9p" | "ceph" | "glusterfs"))
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn drive_letters_from_mask(mask: u32) -> Vec<char> {
     (0..26)
         .filter_map(|index| {
@@ -298,6 +324,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn full_scan_excludes_network_volumes() {
+        let volume = |kind: &str| super::MountedFilesystem {
+            name: "v".into(),
+            mount_path: "v".into(),
+            filesystem: kind.into(),
+            total_bytes: 1,
+            free_bytes: 1,
+        };
+        assert!(super::is_local_scan_volume(&volume(super::windows_drive_kind(3))));
+        assert!(super::is_local_scan_volume(&volume("ext4")));
+        assert!(!super::is_local_scan_volume(&volume(super::windows_drive_kind(4))));
+        assert!(!super::is_local_scan_volume(&volume("nfs4")));
+        assert!(!super::is_local_scan_volume(&volume("fuse.sshfs")));
+    }
+
+    #[cfg(target_os = "linux")]
     fn looks_like_drive_letter(value: &str) -> bool {
         let bytes = value.as_bytes();
         bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'

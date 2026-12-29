@@ -5,7 +5,7 @@ use crate::state::AppState;
 use crate::system_monitor::{snapshot, SystemMonitorSnapshot};
 use ryvexel_db::HistorySnapshot;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_history(state: State<AppState>) -> Result<HistorySnapshot, AppError> {
     let db = state
         .db
@@ -14,7 +14,7 @@ pub fn get_history(state: State<AppState>) -> Result<HistorySnapshot, AppError> 
     Ok(db.history_snapshot()?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_system_monitor() -> Result<SystemMonitorSnapshot, AppError> {
     snapshot()
 }

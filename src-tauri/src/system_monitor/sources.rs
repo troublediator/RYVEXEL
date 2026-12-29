@@ -750,11 +750,8 @@ fn windows_scheduled() -> MonitorSource {
 
 #[cfg(windows)]
 pub(super) fn run_windows_command(program: &str, args: &[&str]) -> Result<String, String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let output = std::process::Command::new(program)
+    let output = crate::security::system_tool(program)
         .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|err| format!("{program} could not be started: {err}"))?;
     if !output.status.success() {

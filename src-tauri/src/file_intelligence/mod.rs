@@ -23,22 +23,42 @@ pub struct GroupingSnapshot {
     pub threshold: f64,
 }
 
+#[cfg(test)]
 pub fn group_session(db: &Database, session_id: &str) -> Result<GroupingSnapshot, AppError> {
-    let apps = db.list_installed_apps()?;
-    let files = db.list_session_group_files(session_id)?;
+    group_session_scoped(&|work| work(db), session_id, None)
+}
+
+pub fn group_session_scoped(
+    access: crate::threat_detection::DbAccess,
+    session_id: &str,
+    roots: Option<&[String]>,
+) -> Result<GroupingSnapshot, AppError> {
+    let mut apps = Vec::new();
+    let mut files = Vec::new();
+    access(&mut |db| {
+        apps = db.list_installed_apps()?;
+        files = db.list_session_group_files(session_id)?;
+        Ok(())
+    })?;
+    if let Some(roots) = roots {
+        files.retain(|file| crate::scanner::path_in_scope(&file.path, roots));
+    }
     let snapshot = build_snapshot(&apps, &files);
-    persist_groups(db, &apps, &files, &snapshot)?;
-    db.put_scan_result(
-        session_id,
-        GROUPING_METRIC,
-        &serde_json::to_string(&snapshot).map_err(|err| {
-            AppError::new(
-                "INTERNAL",
-                "Grouping results could not be serialized.",
-                Some(err.to_string()),
-            )
-        })?,
-    )?;
+    access(&mut |db| {
+        persist_groups(db, &apps, &files, &snapshot)?;
+        db.put_scan_result(
+            session_id,
+            GROUPING_METRIC,
+            &serde_json::to_string(&snapshot).map_err(|err| {
+                AppError::new(
+                    "INTERNAL",
+                    "Grouping results could not be serialized.",
+                    Some(err.to_string()),
+                )
+            })?,
+        )?;
+        Ok(())
+    })?;
     Ok(snapshot)
 }
 
@@ -97,6 +117,10 @@ fn persist_groups(
     files: &[SessionGroupFile],
     snapshot: &GroupingSnapshot,
 ) -> Result<(), AppError> {
+    let ids: std::collections::HashMap<&str, &str> = files
+        .iter()
+        .map(|file| (file.path.as_str(), file.metadata_id.as_str()))
+        .collect();
     let inserts = snapshot
         .groups
         .iter()
@@ -105,11 +129,9 @@ fn persist_groups(
                 .members
                 .iter()
                 .filter_map(|member| {
-                    files
-                        .iter()
-                        .find(|file| file.path == member.path)
-                        .map(|file| AppFileGroupMemberInsert {
-                            file_id: file.metadata_id.clone(),
+                    ids.get(member.path.as_str())
+                        .map(|id| AppFileGroupMemberInsert {
+                            file_id: (*id).to_string(),
                             role: member.role.clone(),
                             confidence: member.confidence,
                             signals_json: member.signals_json.clone(),

@@ -7,6 +7,8 @@ pub struct ActiveTask {
     pub session_id: String,
     pub cancel: Arc<AtomicBool>,
     pub pause: Arc<AtomicBool>,
+    /// Set once the walk ended and no checkpoint can be taken any more.
+    pub finalizing: Arc<AtomicBool>,
 }
 
 pub struct AppState {

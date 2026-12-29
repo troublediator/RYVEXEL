@@ -75,7 +75,7 @@ pub fn quarantine_file(
             "A quarantine reason is required.",
         ));
     }
-    if reason.len() > MAX_REASON || reason.chars().any(|ch| ch.is_control()) {
+    if reason.chars().count() > MAX_REASON || reason.chars().any(|ch| ch.is_control()) {
         return Err(AppError::invalid_argument(
             "The quarantine reason is not valid.",
         ));
@@ -92,6 +92,7 @@ pub fn quarantine_file(
         ));
     }
 
+    reject_symlink_components(&store).map_err(path_error)?;
     fs::create_dir_all(&store).map_err(io_error)?;
     restrict_dir(&store)?;
 
@@ -103,36 +104,31 @@ pub fn quarantine_file(
 
     let id = Uuid::new_v4().to_string();
     let stored = store.join(&id);
-    fs::copy(&source, &stored).map_err(io_error)?;
-    if let Err(err) = restrict_file(&stored) {
+    let prepared = (|| {
+        copy_new(&source, &stored).map_err(io_error)?;
+        restrict_file(&stored)?;
+        let copy_hash = hash_of(&stored)?;
+        if copy_hash != original_hash {
+            return Err(AppError::new(
+                "HASH_MISMATCH",
+                "The quarantine copy did not match the original hash. The original file was left in place.",
+                None,
+            ));
+        }
+        // Re-hash the source immediately before delete so a concurrent rewrite cannot
+        // leave a mismatched original removed after a matching copy was stored.
+        if hash_of(&source)? != copy_hash {
+            return Err(AppError::new(
+                "HASH_MISMATCH",
+                "The original file changed after the quarantine copy was made. The original was left in place.",
+                None,
+            ));
+        }
+        Ok(())
+    })();
+    if let Err(err) = prepared {
         let _ = fs::remove_file(&stored);
         return Err(err);
-    }
-
-    let copy_hash = sha256_file(&stored, &cancel)
-        .map_err(path_error)?
-        .ok_or_else(|| AppError::new("INTERNAL", "Hashing was cancelled.", None))?;
-    if copy_hash != original_hash {
-        let _ = fs::remove_file(&stored);
-        return Err(AppError::new(
-            "HASH_MISMATCH",
-            "The quarantine copy did not match the original hash. The original file was left in place.",
-            None,
-        ));
-    }
-
-    // Re-hash the source immediately before delete so a concurrent rewrite cannot
-    // leave a mismatched original removed after a matching copy was stored.
-    let source_again = sha256_file(&source, &cancel)
-        .map_err(path_error)?
-        .ok_or_else(|| AppError::new("INTERNAL", "Hashing was cancelled.", None))?;
-    if source_again != copy_hash {
-        let _ = fs::remove_file(&stored);
-        return Err(AppError::new(
-            "HASH_MISMATCH",
-            "The original file changed after the quarantine copy was made. The original was left in place.",
-            None,
-        ));
     }
 
     let metadata = json!({
@@ -153,10 +149,8 @@ pub fn quarantine_file(
         return Err(err.into());
     }
 
-    let original_removed = match fs::remove_file(&source) {
-        Ok(()) => true,
-        Err(_) => false,
-    };
+    let original_removed =
+        reject_symlink_components(&source).is_ok() && fs::remove_file(&source).is_ok();
     let isolation_complete = original_removed;
     let updated = json!({
         "originalRemoved": original_removed,
@@ -266,7 +260,8 @@ pub fn restore_item(
             Some(original.display().to_string()),
         ));
     }
-    if original.exists() {
+    let occupied = fs::symlink_metadata(&original).is_ok();
+    if occupied {
         let metadata = fs::symlink_metadata(&original).map_err(io_error)?;
         if metadata.file_type().is_symlink() {
             return Err(AppError::invalid_argument(
@@ -291,18 +286,7 @@ pub fn restore_item(
         fs::create_dir_all(parent).map_err(io_error)?;
         reject_symlink_components(parent).map_err(path_error)?;
     }
-    fs::copy(&stored, &original).map_err(io_error)?;
-    let restored_hash = sha256_file(&original, &cancel)
-        .map_err(path_error)?
-        .ok_or_else(|| AppError::new("INTERNAL", "Hashing was cancelled.", None))?;
-    if restored_hash != item.sha256 {
-        let _ = fs::remove_file(&original);
-        return Err(AppError::new(
-            "HASH_MISMATCH",
-            "The restored file did not match the stored hash. The copy remains in quarantine.",
-            None,
-        ));
-    }
+    restore_copy(&stored, &original, &item.sha256, occupied)?;
     fs::remove_file(&stored).map_err(io_error)?;
     db.update_quarantine_status(id, "restored", true, false, None)?;
     load_view(db, id)
@@ -339,15 +323,72 @@ pub fn delete_item(
     load_view(db, id)
 }
 
+fn hash_of(path: &Path) -> Result<String, AppError> {
+    sha256_file(path, &AtomicBool::new(false))
+        .map_err(path_error)?
+        .ok_or_else(|| AppError::new("INTERNAL", "Hashing was cancelled.", None))
+}
+
+/// Copy into a file that must not exist yet, and flush it to disk.
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut input = ryvexel_paths::open_regular_file(from)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut output = options.open(to)?;
+    let copied = std::io::copy(&mut input, &mut output).and_then(|_| output.sync_all());
+    if copied.is_err() {
+        drop(output);
+        let _ = fs::remove_file(to);
+    }
+    copied
+}
+
+/// Verify the bytes before an existing file is replaced. Replacing by rename
+/// also leaves other hard links to the old file untouched.
+fn restore_copy(stored: &Path, target: &Path, expected: &str, replace: bool) -> Result<(), AppError> {
+    let written = if replace {
+        target.with_file_name(format!(".ryvexel-restore-{}", Uuid::new_v4()))
+    } else {
+        target.to_path_buf()
+    };
+    copy_new(stored, &written).map_err(|err| {
+        if !replace && err.kind() == std::io::ErrorKind::AlreadyExists {
+            AppError::new(
+                "PATH_OCCUPIED",
+                "The original path is occupied. Confirm overwrite to replace it.",
+                Some(target.display().to_string()),
+            )
+        } else {
+            io_error(err)
+        }
+    })?;
+    let result = hash_of(&written).and_then(|hash| {
+        if hash != expected {
+            return Err(AppError::new(
+                "HASH_MISMATCH",
+                "The restored file did not match the stored hash. The copy remains in quarantine.",
+                None,
+            ));
+        }
+        if replace {
+            fs::rename(&written, target).map_err(io_error)?;
+        }
+        Ok(())
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&written);
+    }
+    result
+}
+
 fn validate_restore_path(input: &str) -> Result<PathBuf, AppError> {
     let path = validate_absolute_path(input).map_err(path_error)?;
-    if path.exists() {
-        reject_symlink_components(&path).map_err(path_error)?;
-    } else if let Some(parent) = path.parent() {
-        if parent.exists() {
-            reject_symlink_components(parent).map_err(path_error)?;
-        }
-    }
+    reject_symlink_components(&path).map_err(path_error)?;
     Ok(path)
 }
 
@@ -440,7 +481,7 @@ fn restrict_file(path: &Path) -> Result<(), AppError> {
 /// This is best-effort host ACL hardening; it is not a full sandbox.
 #[cfg(windows)]
 fn restrict_with_icacls(path: &Path, directory: bool) -> Result<(), AppError> {
-    use std::process::Command;
+    use crate::security::system_tool;
 
     let user = std::env::var("USERNAME").map_err(|_| {
         AppError::new(
@@ -457,7 +498,7 @@ fn restrict_with_icacls(path: &Path, directory: bool) -> Result<(), AppError> {
         ));
     }
     let path_str = path.to_string_lossy();
-    let inherit = Command::new("icacls")
+    let inherit = system_tool("icacls.exe")
         .args([path_str.as_ref(), "/inheritance:r"])
         .output()
         .map_err(io_error)?;
@@ -473,7 +514,7 @@ fn restrict_with_icacls(path: &Path, directory: bool) -> Result<(), AppError> {
     } else {
         format!("{user}:F")
     };
-    let granted = Command::new("icacls")
+    let granted = system_tool("icacls.exe")
         .args([path_str.as_ref(), "/grant:r", &grant])
         .output()
         .map_err(io_error)?;
@@ -647,6 +688,51 @@ mod tests {
             quarantine_file(&db, &db_path, "/tmp/../etc/passwd", "no", None, true).is_err()
         );
         assert!(quarantine_file(&db, &db_path, "/etc/passwd", "no", None, true).is_err());
+    }
+
+    #[test]
+    fn overwrite_restore_replaces_only_the_target_link() {
+        let (dir, db, db_path) = setup();
+        let source = dir.path().join("a.txt");
+        fs::write(&source, b"first").unwrap();
+        let reason = "я".repeat(400);
+        let item = quarantine_file(&db, &db_path, source.to_str().unwrap(), &reason, None, true).unwrap();
+        fs::write(&source, b"blocker").unwrap();
+        let other = dir.path().join("other.txt");
+        fs::hard_link(&source, &other).unwrap();
+        restore_item(&db, &db_path, &item.id, true, true).unwrap();
+        assert_eq!(fs::read(&source).unwrap(), b"first");
+        assert_eq!(fs::read(&other).unwrap(), b"blocker");
+    }
+
+    #[test]
+    fn failed_restore_copy_keeps_the_existing_file() {
+        let dir = tempdir().unwrap();
+        let stored = dir.path().join("stored");
+        let target = dir.path().join("target");
+        fs::write(&stored, b"stored").unwrap();
+        fs::write(&target, b"keep").unwrap();
+        assert_eq!(restore_copy(&stored, &target, "wrong", true).unwrap_err().code, "HASH_MISMATCH");
+        assert_eq!(restore_copy(&stored, &target, "wrong", false).unwrap_err().code, "PATH_OCCUPIED");
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn restore_through_a_linked_ancestor_creates_nothing() {
+        let (dir, db, db_path) = setup();
+        let top = dir.path().join("top");
+        fs::create_dir_all(top.join("mid")).unwrap();
+        let source = top.join("mid").join("a.txt");
+        fs::write(&source, b"x").unwrap();
+        let item = quarantine_file(&db, &db_path, source.to_str().unwrap(), "r", None, true).unwrap();
+        fs::remove_dir_all(&top).unwrap();
+        let outside = dir.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &top).unwrap();
+        assert!(restore_item(&db, &db_path, &item.id, true, false).is_err());
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
     }
 
     #[test]

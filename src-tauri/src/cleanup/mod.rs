@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -72,7 +73,8 @@ pub fn preview_cleanup(
         ));
     }
     let root_path = validate_directory_root(root).map_err(path_error)?;
-    if is_protected_path(&root_path, &protected_extra(database_path)) {
+    let extra = protected_extra(database_path);
+    if is_protected_path(&root_path, &extra) {
         return Err(AppError::new(
             "PROTECTED_PATH",
             "This directory is protected. Cleanup preview is not offered for it.",
@@ -82,6 +84,7 @@ pub fn preview_cleanup(
 
     let cancel = AtomicBool::new(false);
     let mut found: Vec<(PathBuf, i64)> = Vec::new();
+    let mut stamps: HashMap<String, String> = HashMap::new();
     walk_directory(
         root,
         &WalkOptions::default(),
@@ -97,8 +100,11 @@ pub fn preview_cleanup(
             if !path_is_within(&path, &root_path) {
                 return;
             }
-            if is_protected_path(&path, &protected_extra(database_path)) {
+            if category_index(&path).is_none() || is_protected_path(&path, &extra) {
                 return;
+            }
+            if let Some(modified) = item.metadata.modified_at_fs {
+                stamps.insert(item.metadata.path, modified);
             }
             found.push((path, item.metadata.size_bytes as i64));
         },
@@ -110,6 +116,7 @@ pub fn preview_cleanup(
     let preview_body = serde_json::json!({
         "root": root_path.to_string_lossy(),
         "categories": categories,
+        "modified": stamps,
     });
     let id = db.insert_cleanup_history("preview", &preview_body.to_string(), "previewed")?;
     Ok(CleanupPreview {
@@ -146,6 +153,13 @@ pub fn execute_cleanup(
     if category != "preview" {
         return Err(AppError::invalid_argument("Cleanup preview was not found."));
     }
+    if db.cleanup_status(preview_id)?.as_deref() != Some("previewed") {
+        return Err(AppError::new(
+            "PREVIEW_USED",
+            "This cleanup preview was already executed. Create a new preview.",
+            None,
+        ));
+    }
     let body: serde_json::Value = serde_json::from_str(&preview_json).map_err(|err| {
         AppError::new(
             "INTERNAL",
@@ -171,20 +185,25 @@ pub fn execute_cleanup(
         )
     })?;
 
-    let mut allowed = Vec::new();
+    let stamps: HashMap<String, String> = body
+        .get("modified")
+        .cloned()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
+    let mut allowed = HashSet::new();
     for category in &categories {
         if !category.deletable {
             continue;
         }
         for file in &category.files {
-            allowed.push(file.path.clone());
+            allowed.insert(file.path.clone());
         }
     }
 
     let extra = protected_extra(database_path);
     for path in confirmed_paths {
         let absolute = ryvexel_paths::validate_absolute_path(path).map_err(path_error)?;
-        if !allowed.iter().any(|item| item == path) {
+        if !allowed.contains(path) {
             return Err(AppError::invalid_argument(
                 "A submitted path was not in the confirmed preview.",
             ));
@@ -218,8 +237,12 @@ pub fn execute_cleanup(
     let mut bytes = 0_i64;
     let mut failed_paths = Vec::new();
 
+    let mut seen = HashSet::new();
     for path in confirmed_paths {
-        match delete_one(path, &root_path, &allowed, &extra, &expected_sizes) {
+        if !seen.insert(path) {
+            continue;
+        }
+        match delete_one(path, &root_path, &allowed, &extra, &expected_sizes, &stamps) {
             Ok(size) => {
                 deleted += 1;
                 bytes += size;
@@ -252,11 +275,12 @@ pub fn execute_cleanup(
 fn delete_one(
     path: &str,
     root: &Path,
-    allowed: &[String],
+    allowed: &HashSet<String>,
     extra: &[PathBuf],
-    expected_sizes: &std::collections::HashMap<String, i64>,
+    expected_sizes: &HashMap<String, i64>,
+    stamps: &HashMap<String, String>,
 ) -> Result<i64, AppError> {
-    if !allowed.iter().any(|item| item == path) {
+    if !allowed.contains(path) {
         return Err(AppError::invalid_argument(
             "Path was not in the confirmed preview.",
         ));
@@ -274,7 +298,18 @@ fn delete_one(
             Some(checked.display().to_string()),
         ));
     }
-    let size = fs::metadata(&checked).map_err(io_error)?.len() as i64;
+    let metadata = fs::symlink_metadata(&checked).map_err(io_error)?;
+    let size = metadata.len() as i64;
+    if let Some(expected) = stamps.get(path) {
+        let current = ryvexel_paths::collect_metadata(&checked, &metadata).modified_at_fs;
+        if current.as_ref() != Some(expected) {
+            return Err(AppError::new(
+                "PATH_CHANGED",
+                "The file was modified after the cleanup preview, so it was not deleted.",
+                Some(checked.display().to_string()),
+            ));
+        }
+    }
     if let Some(expected) = expected_sizes.get(path) {
         if *expected != size {
             return Err(AppError::new(
@@ -303,17 +338,14 @@ fn classify(root: &Path, files: Vec<(PathBuf, i64)>) -> Vec<CleanupCategoryPrevi
 }
 
 fn category_index(path: &Path) -> Option<usize> {
-    let name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
     let ext = path
         .extension()
         .and_then(|value| value.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
     let lowered = path
+        .parent()
+        .unwrap_or(path)
         .to_string_lossy()
         .to_ascii_lowercase()
         .replace('\\', "/");
@@ -346,7 +378,6 @@ fn category_index(path: &Path) -> Option<usize> {
     if has_cache {
         return Some(2);
     }
-    let _ = name;
     None
 }
 
@@ -625,11 +656,59 @@ mod tests {
         }
     }
 
+    #[test]
+    fn executed_preview_cannot_run_again_and_repeats_count_once() {
+        let (dir, db, db_path) = setup();
+        let root = dir.path().join("scan");
+        fs::create_dir(&root).unwrap();
+        let file = root.join("a.tmp");
+        fs::write(&file, b"temp").unwrap();
+        let preview = preview_cleanup(&db, &db_path, root.to_str().unwrap()).unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let result = execute_cleanup(&db, &db_path, &preview.id, &[path.clone(), path.clone()], true).unwrap();
+        assert_eq!((result.files_deleted, result.files_failed), (1, 0));
+        fs::write(&file, b"temp").unwrap();
+        let err = execute_cleanup(&db, &db_path, &preview.id, &[path], true).unwrap_err();
+        assert_eq!(err.code, "PREVIEW_USED");
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn same_size_rewrite_is_not_deleted() {
+        let (dir, db, db_path) = setup();
+        let root = dir.path().join("scan");
+        fs::create_dir(&root).unwrap();
+        let file = root.join("a.tmp");
+        fs::write(&file, b"temp").unwrap();
+        let preview = preview_cleanup(&db, &db_path, root.to_str().unwrap()).unwrap();
+        fs::File::options().write(true).open(&file).unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000)).unwrap();
+        let result = execute_cleanup(&db, &db_path, &preview.id, &[file.to_string_lossy().into_owned()], true).unwrap();
+        assert_eq!(result.files_failed, 1);
+        assert!(file.exists());
+    }
+
+    #[test]
+    fn a_file_named_cache_is_not_a_cache_folder() {
+        assert_eq!(category_index(Path::new("/data/cache")), None);
+        assert_eq!(category_index(Path::new("/data/cache/item")), Some(2));
+    }
+
+    /// Falls back to a junction, which needs no privilege, when Windows denies symlinks.
     fn symlink_dir(original: &std::path::Path, link: &std::path::Path) {
         #[cfg(unix)]
         std::os::unix::fs::symlink(original, link).unwrap();
         #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(original, link).unwrap();
+        if let Err(err) = std::os::windows::fs::symlink_dir(original, link) {
+            assert_eq!(err.raw_os_error(), Some(1314), "symlink creation failed: {err}");
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(link)
+                .arg(original)
+                .output()
+                .unwrap();
+            assert!(status.status.success(), "junction creation failed");
+        }
     }
 
     #[test]

@@ -99,13 +99,17 @@ fn full_profile() -> ScanProfile {
         unavailable,
         notes: vec![
             "Full Scan uses local filesystem roots that exist on this host.".into(),
-            "Pseudo filesystems such as /proc, /sys, and /dev are skipped during a profile walk.".into(),
+            "Network volumes and pseudo filesystems such as /proc, /sys, and /dev are skipped during a profile walk.".into(),
             "An empty indicator database is not a clean-machine result.".into(),
         ],
     }
 }
 
 fn quick_candidates() -> Vec<RootCandidate> {
+    // On Windows, `/etc/...` would resolve against the current drive.
+    if cfg!(windows) {
+        return windows_startup_candidates();
+    }
     let mut candidates = Vec::new();
     if let Some(home) = home_dir() {
         candidates.push(RootCandidate {
@@ -151,7 +155,6 @@ fn quick_candidates() -> Vec<RootCandidate> {
             label: "Cron spool directory".into(),
         },
     ]);
-    candidates.extend(windows_startup_candidates());
     candidates
 }
 
@@ -160,6 +163,9 @@ fn full_candidates() -> Vec<RootCandidate> {
     let mounts = list_mounted_filesystems();
     if mounts.available {
         for filesystem in mounts.filesystems {
+            if !crate::drives::is_local_scan_volume(&filesystem) {
+                continue;
+            }
             candidates.push(RootCandidate {
                 path: PathBuf::from(filesystem.mount_path),
                 label: filesystem.name,
@@ -171,7 +177,6 @@ fn full_candidates() -> Vec<RootCandidate> {
             label: "This host (Linux) /".into(),
         });
     }
-    candidates.extend(windows_drive_candidates());
     candidates
 }
 
@@ -200,25 +205,6 @@ fn windows_startup_candidates() -> Vec<RootCandidate> {
         });
     }
     candidates
-}
-
-fn windows_drive_candidates() -> Vec<RootCandidate> {
-    #[cfg(windows)]
-    {
-        let mut candidates = Vec::new();
-        for letter in b'A'..=b'Z' {
-            let path = PathBuf::from(format!("{}:\\", letter as char));
-            candidates.push(RootCandidate {
-                path,
-                label: format!("Windows drive {}", letter as char),
-            });
-        }
-        candidates
-    }
-    #[cfg(not(windows))]
-    {
-        Vec::new()
-    }
 }
 
 fn windows_locations_unavailable_here() -> Vec<UnavailableRoot> {
@@ -283,8 +269,10 @@ fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from).filter(|path| !path.as_os_str().is_empty())
 }
 
+/// Uses the walk's own validation, so one linked root cannot fail the profile.
 fn is_readable_directory(path: &Path) -> bool {
-    path.is_dir() && std::fs::read_dir(path).is_ok()
+    path.to_str()
+        .is_some_and(|text| ryvexel_paths::validate_directory_root(text).is_ok())
 }
 
 fn path_is_inside(path: &str, parent: &str) -> bool {
@@ -326,6 +314,28 @@ mod tests {
         assert_eq!(roots[0].path, parent.display().to_string());
         assert_eq!(unavailable.len(), 1);
         assert_eq!(unavailable[0].path.as_deref(), Some(missing.to_str().unwrap()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_profile_root_is_reported_unavailable() {
+        let dir = tempdir().unwrap();
+        let real = dir.path().join("real");
+        fs::create_dir(&real).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (roots, unavailable) = select_existing_roots(&[
+            RootCandidate { path: link, label: "link".into() },
+            RootCandidate { path: real, label: "real".into() },
+        ]);
+        assert_eq!(roots.len(), 1);
+        assert_eq!(unavailable[0].label, "link");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_quick_scan_ignores_unix_locations() {
+        assert!(quick_candidates().iter().all(|c| c.label.starts_with("Windows")));
     }
 
     #[test]
