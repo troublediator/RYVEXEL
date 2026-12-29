@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use crate::error::PathError;
 use crate::metadata::{collect_metadata, CollectedMetadata, FileIdentity};
+use crate::safety::{path_is_within, reject_symlink_components};
 use crate::validate::validate_directory_root;
 
 #[derive(Debug, Clone)]
@@ -97,11 +98,18 @@ where
     P: FnMut(&WalkProgress),
 {
     let root = validate_directory_root(root)?;
+    let mounts = if options.skip_pseudo_filesystems && cfg!(target_os = "linux") {
+        remote_mounts(&fs::read_to_string("/proc/self/mountinfo").unwrap_or_default())
+    } else {
+        Vec::new()
+    };
+    REMOTE_MOUNTS.with(|cell| *cell.borrow_mut() = mounts);
     let mut summary = WalkSummary::default();
     let mut stack: Vec<(PathBuf, u32)>;
     let mut visited_dirs: HashSet<(String, String)>;
     let mut pending = None;
     if let Some(checkpoint) = resume {
+        check_checkpoint_scope(&checkpoint, &root)?;
         summary.files_checked = checkpoint.files_checked;
         summary.files_skipped = checkpoint.files_skipped;
         summary.directories_seen = checkpoint.directories_seen;
@@ -138,24 +146,34 @@ where
             finish_progress(&mut progress, &summary, &mut on_progress);
             return Ok(summary);
         }
-        process_entries(
-            &pending_dir.remaining,
-            pending_dir.depth,
-            options,
-            cancel,
-            pause,
-            &mut summary,
-            &mut progress,
-            &mut last_progress,
-            &mut stack,
-            &mut visited_dirs,
-            &pending_dir.path,
-            &mut on_item,
-            &mut on_progress,
-        );
-        if summary.cancelled || summary.paused {
-            finish_progress(&mut progress, &summary, &mut on_progress);
-            return Ok(summary);
+        let pending_path = PathBuf::from(&pending_dir.path);
+        if let Some(reason) = unsafe_directory_reason(&pending_path) {
+            summary.files_skipped += 1;
+            progress.files_skipped = summary.files_skipped;
+            on_item(WalkItem {
+                metadata: empty_metadata(&pending_path),
+                skip_reason: Some(reason),
+            });
+        } else {
+            process_entries(
+                &pending_dir.remaining,
+                pending_dir.depth,
+                options,
+                cancel,
+                pause,
+                &mut summary,
+                &mut progress,
+                &mut last_progress,
+                &mut stack,
+                &mut visited_dirs,
+                &pending_dir.path,
+                &mut on_item,
+                &mut on_progress,
+            );
+            if summary.cancelled || summary.paused {
+                finish_progress(&mut progress, &summary, &mut on_progress);
+                return Ok(summary);
+            }
         }
     }
 
@@ -171,6 +189,19 @@ where
             break;
         }
 
+        if depth > 0 {
+            if let Some(parent) = dir.parent() {
+                if reject_symlink_components(parent).is_err() {
+                    summary.files_skipped += 1;
+                    progress.files_skipped = summary.files_skipped;
+                    on_item(WalkItem {
+                        metadata: empty_metadata(&dir),
+                        skip_reason: Some("symlink_not_followed".into()),
+                    });
+                    continue;
+                }
+            }
+        }
         let dir_meta = match fs::symlink_metadata(&dir) {
             Ok(metadata) => metadata,
             Err(err) => {
@@ -184,7 +215,7 @@ where
             on_item(skipped_item(&dir, "symlink_not_followed".into()));
             continue;
         }
-        if options.skip_pseudo_filesystems && is_pseudo_scan_path(&dir) {
+        if options.skip_pseudo_filesystems && (is_pseudo_scan_path(&dir) || is_remote_mount(&dir)) {
             summary.files_skipped += 1;
             on_item(skipped_item(&dir, "pseudo_filesystem".into()));
             continue;
@@ -214,7 +245,21 @@ where
         let mut remaining = Vec::new();
         for entry in entries {
             match entry {
-                Ok(entry) => remaining.push(entry.path().display().to_string()),
+                Ok(entry) => {
+                    let path = entry.path();
+                    match path.to_str() {
+                        Some(text) if entry_name_is_safe(text) => remaining.push(text.to_string()),
+                        // A lossy or Win32-rewritten name could point at another object.
+                        _ => {
+                            summary.files_skipped += 1;
+                            progress.files_skipped = summary.files_skipped;
+                            on_item(WalkItem {
+                                metadata: empty_metadata(&path),
+                                skip_reason: Some("unsupported_file_name".into()),
+                            });
+                        }
+                    }
+                }
                 Err(err) => {
                     summary.files_skipped += 1;
                     on_item(WalkItem {
@@ -312,7 +357,7 @@ fn process_entries<F, P>(
         }
 
         if metadata.is_dir() {
-            if options.skip_pseudo_filesystems && is_pseudo_scan_path(&path) {
+            if options.skip_pseudo_filesystems && (is_pseudo_scan_path(&path) || is_remote_mount(&path)) {
                 summary.files_skipped += 1;
                 progress.files_skipped = summary.files_skipped;
                 on_item(skipped_item(&path, "pseudo_filesystem".into()));
@@ -346,6 +391,48 @@ fn process_entries<F, P>(
     }
 }
 
+fn entry_name_is_safe(text: &str) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    let name = text.rsplit(['\\', '/']).next().unwrap_or("");
+    !name.ends_with('.') && !name.ends_with(' ')
+}
+
+fn check_checkpoint_scope(checkpoint: &WalkCheckpoint, root: &Path) -> Result<(), PathError> {
+    let inside = |value: &str| {
+        let path = Path::new(value);
+        path.is_absolute() && path_is_within(path, root)
+    };
+    let outside = || PathError::Invalid("checkpoint path is outside the scan root".into());
+    if checkpoint.stack.iter().any(|(path, _)| !inside(path)) {
+        return Err(outside());
+    }
+    if let Some(pending) = &checkpoint.pending_dir {
+        if !inside(&pending.path) {
+            return Err(outside());
+        }
+        let dir = Path::new(&pending.path);
+        for entry in &pending.remaining {
+            if !inside(entry) || Path::new(entry).parent() != Some(dir) {
+                return Err(outside());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn unsafe_directory_reason(dir: &Path) -> Option<String> {
+    if reject_symlink_components(dir).is_err() {
+        return Some("symlink_not_followed".into());
+    }
+    match fs::symlink_metadata(dir) {
+        Ok(metadata) if metadata.is_dir() => None,
+        Ok(_) => Some("unsupported_file_type".into()),
+        Err(err) => Some(format!("access_error: {err}")),
+    }
+}
+
 fn pause_or_cancel(
     cancel: &AtomicBool,
     pause: &AtomicBool,
@@ -364,6 +451,40 @@ fn pause_or_cancel(
         return true;
     }
     false
+}
+
+thread_local! {
+    /// Network and FUSE mounts that the current profile walk must not enter.
+    static REMOTE_MOUNTS: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn is_remote_mount(path: &Path) -> bool {
+    REMOTE_MOUNTS.with(|cell| cell.borrow().iter().any(|mount| path.starts_with(mount)))
+}
+
+/// Network, FUSE and automount points from Linux `mountinfo`, except `/`.
+pub fn remote_mounts(mountinfo: &str) -> Vec<PathBuf> {
+    mountinfo
+        .lines()
+        .filter_map(|line| {
+            let (left, right) = line.split_once(" - ")?;
+            let kind = right.split_whitespace().next()?;
+            let remote = kind.starts_with("nfs")
+                || kind == "fuse"
+                || kind.starts_with("fuse.")
+                || matches!(kind, "cifs" | "smb3" | "smbfs" | "9p" | "ceph" | "glusterfs" | "autofs");
+            let mount = left.split_whitespace().nth(4)?;
+            if !remote || mount == "/" {
+                return None;
+            }
+            let mount = mount
+                .replace("\\040", " ")
+                .replace("\\011", "\t")
+                .replace("\\012", "\n")
+                .replace("\\134", "\\");
+            Some(PathBuf::from(mount))
+        })
+        .collect()
 }
 
 fn is_pseudo_scan_path(path: &Path) -> bool {

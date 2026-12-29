@@ -35,17 +35,26 @@ pub fn collect_metadata(path: &Path, metadata: &Metadata) -> CollectedMetadata {
         .extension()
         .map(|value| value.to_string_lossy().into_owned());
 
+    #[cfg(windows)]
+    let (allocated_bytes, identity, hardlink_count) = windows_handle_info(path);
+    #[cfg(not(windows))]
+    let (allocated_bytes, identity, hardlink_count) = (
+        allocated_bytes(metadata),
+        file_identity(path, metadata),
+        hardlink_count(path, metadata),
+    );
+
     CollectedMetadata {
         name,
         path: path.display().to_string(),
         extension,
         size_bytes: metadata.len(),
-        allocated_bytes: allocated_bytes(metadata),
+        allocated_bytes,
         created_at_fs: metadata.created().ok().and_then(format_system_time),
         modified_at_fs: metadata.modified().ok().and_then(format_system_time),
         accessed_at_fs: metadata.accessed().ok().and_then(format_system_time),
-        identity: file_identity(path, metadata),
-        hardlink_count: hardlink_count(path, metadata),
+        identity,
+        hardlink_count,
         is_dir: metadata.is_dir(),
         is_symlink: metadata.file_type().is_symlink(),
     }
@@ -63,7 +72,7 @@ fn allocated_bytes(metadata: &Metadata) -> Option<u64> {
     Some(metadata.blocks().saturating_mul(512))
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn allocated_bytes(_metadata: &Metadata) -> Option<u64> {
     None
 }
@@ -74,16 +83,6 @@ fn file_identity(_path: &Path, metadata: &Metadata) -> Option<FileIdentity> {
     Some(FileIdentity {
         volume: metadata.dev().to_string(),
         index: metadata.ino().to_string(),
-    })
-}
-
-#[cfg(windows)]
-fn file_identity(path: &Path, _metadata: &Metadata) -> Option<FileIdentity> {
-    let info = windows_handle_info(path)?;
-    let index = ((info.nFileIndexHigh as u64) << 32) | u64::from(info.nFileIndexLow);
-    Some(FileIdentity {
-        volume: info.dwVolumeSerialNumber.to_string(),
-        index: index.to_string(),
     })
 }
 
@@ -98,36 +97,53 @@ fn hardlink_count(_path: &Path, metadata: &Metadata) -> Option<u64> {
     Some(metadata.nlink())
 }
 
-#[cfg(windows)]
-fn hardlink_count(path: &Path, _metadata: &Metadata) -> Option<u64> {
-    windows_handle_info(path).map(|info| u64::from(info.nNumberOfLinks))
-}
-
 #[cfg(not(any(unix, windows)))]
 fn hardlink_count(_path: &Path, _metadata: &Metadata) -> Option<u64> {
     None
 }
 
+/// Allocated size, identity and link count from one handle.
 #[cfg(windows)]
-fn windows_handle_info(
-    path: &Path,
-) -> Option<windows::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+fn windows_handle_info(path: &Path) -> (Option<u64>, Option<FileIdentity>, Option<u64>) {
     use std::fs::OpenOptions;
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
 
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
+        FileStandardInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FILE_STANDARD_INFO,
     };
 
-    let file = OpenOptions::new()
-        .access_mode(0)
-        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+    let Ok(file) = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES.0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
         .open(path)
-        .ok()?;
+    else {
+        return (None, None, None);
+    };
     let handle = HANDLE(file.as_raw_handle());
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    unsafe { GetFileInformationByHandle(handle, &mut info) }.ok()?;
-    Some(info)
+    if unsafe { GetFileInformationByHandle(handle, &mut info) }.is_err() {
+        return (None, None, None);
+    }
+    let mut standard = FILE_STANDARD_INFO::default();
+    let allocated = unsafe {
+        GetFileInformationByHandleEx(
+            handle,
+            FileStandardInfo,
+            (&mut standard as *mut FILE_STANDARD_INFO).cast(),
+            std::mem::size_of::<FILE_STANDARD_INFO>() as u32,
+        )
+    }
+    .ok()
+    .and_then(|()| u64::try_from(standard.AllocationSize).ok());
+    let index = ((info.nFileIndexHigh as u64) << 32) | u64::from(info.nFileIndexLow);
+    // Some filesystems report no usable index; sharing one would merge unrelated files.
+    let identity = (index != 0 && index != u64::MAX).then(|| FileIdentity {
+        volume: info.dwVolumeSerialNumber.to_string(),
+        index: index.to_string(),
+    });
+    (allocated, identity, Some(u64::from(info.nNumberOfLinks)))
 }

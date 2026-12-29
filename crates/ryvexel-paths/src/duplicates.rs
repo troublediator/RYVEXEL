@@ -49,23 +49,30 @@ pub fn find_duplicates(
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 return Ok(groups);
             }
-            let hash = if let Some(identity) = &candidate.identity {
-                let key = (identity.volume.clone(), identity.index.clone());
-                if let Some(existing) = hashed_identity.get(&key) {
-                    existing.clone()
-                } else {
-                    match sha256_file(Path::new(&candidate.path), cancel)? {
-                        Some(value) => {
-                            hashed_identity.insert(key, value.clone());
+            let key = candidate
+                .identity
+                .as_ref()
+                .map(|identity| (identity.volume.clone(), identity.index.clone()));
+            let cached = key.as_ref().and_then(|key| hashed_identity.get(key)).cloned();
+            let hash = match cached {
+                Some(existing) => existing,
+                None => {
+                    let path = Path::new(&candidate.path);
+                    // A file that changed size after the walk no longer belongs here.
+                    if !matches!(std::fs::symlink_metadata(path), Ok(meta) if meta.len() == size) {
+                        continue;
+                    }
+                    match sha256_file(path, cancel) {
+                        Ok(Some(value)) => {
+                            if let Some(key) = key {
+                                hashed_identity.insert(key, value.clone());
+                            }
                             value
                         }
-                        None => return Ok(groups),
+                        Ok(None) => return Ok(groups),
+                        // Locked, unreadable or vanished files are left out.
+                        Err(_) => continue,
                     }
-                }
-            } else {
-                match sha256_file(Path::new(&candidate.path), cancel)? {
-                    Some(value) => value,
-                    None => return Ok(groups),
                 }
             };
             by_hash.entry(hash).or_default().push(candidate);
@@ -76,19 +83,16 @@ pub fn find_duplicates(
                 continue;
             }
             let mut identities = HashSet::new();
-            let mut unknown_identity = false;
+            let mut unknown_count = 0_u64;
             for member in &members {
                 if let Some(identity) = &member.identity {
                     identities.insert((identity.volume.clone(), identity.index.clone()));
                 } else {
-                    unknown_identity = true;
+                    unknown_count += 1;
                 }
             }
-            let unique = if unknown_identity {
-                members.len() as u64
-            } else {
-                identities.len() as u64
-            };
+            let unknown_identity = unknown_count > 0;
+            let unique = identities.len() as u64 + unknown_count;
             let hardlink_only = !unknown_identity && unique == 1;
             let wasted_bytes = if unique <= 1 {
                 0

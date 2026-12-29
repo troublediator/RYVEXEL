@@ -19,6 +19,13 @@ pub fn validate_directory_root(input: &str) -> Result<PathBuf, PathError> {
         ));
     }
 
+    if crate::safety::has_namespace_prefix(trimmed) {
+        return Err(PathError::Invalid(
+            "UNC and device paths are rejected".into(),
+        ));
+    }
+    crate::safety::check_host_syntax(trimmed)?;
+
     let path = Path::new(trimmed);
     if !path.is_absolute() {
         return Err(PathError::Invalid(

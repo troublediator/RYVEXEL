@@ -22,15 +22,30 @@ fn accepts_a_real_temp_file_and_rejects_a_symlink() {
     assert!(validate_existing_file(file.to_str().unwrap()).is_ok());
 
     let link = dir.path().join("link.txt");
-    symlink_file(&file, &link);
+    if !symlink_file(&file, &link) {
+        return;
+    }
     assert!(validate_existing_file(link.to_str().unwrap()).is_err());
 }
 
-fn symlink_file(original: &std::path::Path, link: &std::path::Path) {
+/// Returns false only when Windows denies symlink creation (error 1314).
+fn symlink_file(original: &std::path::Path, link: &std::path::Path) -> bool {
     #[cfg(unix)]
-    std::os::unix::fs::symlink(original, link).unwrap();
+    {
+        std::os::unix::fs::symlink(original, link).unwrap();
+        true
+    }
     #[cfg(windows)]
-    std::os::windows::fs::symlink_file(original, link).unwrap();
+    {
+        match std::os::windows::fs::symlink_file(original, link) {
+            Ok(()) => true,
+            Err(err) if err.raw_os_error() == Some(1314) => {
+                eprintln!("skipped: this account cannot create file symlinks");
+                false
+            }
+            Err(err) => panic!("symlink creation failed: {err}"),
+        }
+    }
 }
 
 #[test]

@@ -68,7 +68,7 @@ fn symlink_is_skipped_and_does_not_loop() {
     fs::create_dir(root.join("real")).unwrap();
     write_file(&root.join("real").join("keep.txt"), b"keep");
     symlink_dir(root, &root.join("loop"));
-    symlink_file(&root.join("real").join("keep.txt"), &root.join("file-link"));
+    let file_link = symlink_file(&root.join("real").join("keep.txt"), &root.join("file-link"));
 
     let cancel = AtomicBool::new(false);
     let skipped = Mutex::new(Vec::new());
@@ -86,7 +86,7 @@ fn symlink_is_skipped_and_does_not_loop() {
     .unwrap();
 
     assert_eq!(summary.files_checked, 1);
-    assert!(summary.files_skipped >= 2);
+    assert!(summary.files_skipped >= if file_link { 2 } else { 1 });
     let skipped = skipped.into_inner().unwrap();
     assert!(skipped
         .iter()
@@ -334,18 +334,41 @@ fn sha256_matches_known_digest() {
     );
 }
 
+/// Falls back to a junction, which needs no privilege, when Windows denies symlinks.
 fn symlink_dir(original: &std::path::Path, link: &std::path::Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(original, link).unwrap();
     #[cfg(windows)]
-    std::os::windows::fs::symlink_dir(original, link).unwrap();
+    if let Err(err) = std::os::windows::fs::symlink_dir(original, link) {
+        assert_eq!(err.raw_os_error(), Some(1314), "symlink creation failed: {err}");
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(original)
+            .output()
+            .unwrap();
+        assert!(status.status.success(), "junction creation failed");
+    }
 }
 
-fn symlink_file(original: &std::path::Path, link: &std::path::Path) {
+/// Returns false only when Windows denies symlink creation (error 1314).
+fn symlink_file(original: &std::path::Path, link: &std::path::Path) -> bool {
     #[cfg(unix)]
-    std::os::unix::fs::symlink(original, link).unwrap();
+    {
+        std::os::unix::fs::symlink(original, link).unwrap();
+        true
+    }
     #[cfg(windows)]
-    std::os::windows::fs::symlink_file(original, link).unwrap();
+    {
+        match std::os::windows::fs::symlink_file(original, link) {
+            Ok(()) => true,
+            Err(err) if err.raw_os_error() == Some(1314) => {
+                eprintln!("skipped: this account cannot create file symlinks");
+                false
+            }
+            Err(err) => panic!("symlink creation failed: {err}"),
+        }
+    }
 }
 
 #[cfg(unix)]
