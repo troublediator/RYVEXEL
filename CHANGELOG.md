@@ -4,6 +4,12 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Scan lifecycle: atomic start, recovery of interrupted sessions, cancellation during analysis, and failures for storage errors and worker panics.
+- Full Scan requires confirmation on every platform and skips network volumes. Security Scanner results support search and paging.
+- Windows path checks reject rewritten and redirected spellings; protected locations cover every drive. Resume and analysis stay inside the scan scope.
+- Cleanup previews run once and skip modified files. Quarantine restore verifies bytes before replacing a file.
+- The database is replaced only after real damage. Load modes change pacing. The unused store setting is hidden.
+
 - Cleanup revalidates each selected file against the stored preview, including root containment, protected-path checks, and unchanged file size.
 - Path safety rejects Windows device/extended paths, control characters, oversized paths, and symlink components; containment respects case-sensitive Unix filesystems.
 - Quarantine store ACLs are restricted on Windows with icacls; failed file ACL hardening removes the orphaned copy.

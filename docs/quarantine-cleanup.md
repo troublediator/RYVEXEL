@@ -38,6 +38,11 @@ Deletion requires confirmation. Each path must have been in that preview, must s
 
 Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, and `/opt`. Windows protected roots include `Windows`, `System32`, `SysWOW64`, `Program Files`, `Program Files (x86)`, `WindowsApps`, `ProgramData`, and common user folders when `USERPROFILE` is set. Cleanup and quarantine refuse those locations.
 
+## Execution safeguards
+
+- A cleanup preview can be executed once. Files whose size or modification time changed are kept.
+- Restore verifies the copied bytes before replacing an existing file and checks every ancestor for links.
+
 ## Limits
 
 This pass is covered by Linux and Windows CI tests where configured, but a CI pass is not a manual Windows desktop verification. Windows junctions and other NTFS reparse points are not specially classified here. Symlink skips apply when the host reports a symlink; this does not prove junction-safe behavior on Windows. Recycle-bin emptying remains out of scope.
