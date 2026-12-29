@@ -69,18 +69,40 @@ impl Database {
         sha256: &str,
         analysis_status: &str,
     ) -> Result<(), DbError> {
+        self.update_file_analyses(
+            session_id,
+            &[(path.to_string(), Some(sha256.to_string()), analysis_status.to_string())],
+        )
+    }
+
+    /// Store `(path, sha256, analysis_status)` rows in one transaction.
+    pub fn update_file_analyses(
+        &self,
+        session_id: &str,
+        rows: &[(String, Option<String>, String)],
+    ) -> Result<(), DbError> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let now = crate::utc_now();
         let tx = self.connection().unchecked_transaction()?;
-        tx.execute(
-            "UPDATE detected_files SET sha256 = ?3, analysis_status = ?4
-             WHERE session_id = ?1 AND path = ?2",
-            params![session_id, path, sha256, analysis_status],
-        )?;
-        tx.execute(
-            "UPDATE file_metadata
-             SET sha256 = ?2, sha256_computed_at = ?3, analysis_status = ?4, updated_at = ?3
-             WHERE path = ?1",
-            params![path, sha256, crate::utc_now(), analysis_status],
-        )?;
+        {
+            let mut detected = tx.prepare_cached(
+                "UPDATE detected_files SET sha256 = COALESCE(?3, sha256), analysis_status = ?4
+                 WHERE path = ?2 AND session_id = ?1",
+            )?;
+            let mut metadata = tx.prepare_cached(
+                "UPDATE file_metadata
+                 SET sha256 = COALESCE(?2, sha256),
+                     sha256_computed_at = CASE WHEN ?2 IS NULL THEN sha256_computed_at ELSE ?3 END,
+                     analysis_status = ?4, updated_at = ?3
+                 WHERE path = ?1",
+            )?;
+            for (path, sha256, status) in rows {
+                detected.execute(params![session_id, path, sha256, status])?;
+                metadata.execute(params![path, sha256, now, status])?;
+            }
+        }
         tx.commit()?;
         Ok(())
     }
@@ -174,7 +196,9 @@ impl Database {
 
     pub fn open_detection_count(&self) -> Result<i64, DbError> {
         let count = self.connection().query_row(
-            "SELECT COUNT(*) FROM threat_detections WHERE status = 'open'",
+            "SELECT COUNT(*) FROM (
+                SELECT DISTINCT path, category, rule_source FROM threat_detections WHERE status = 'open'
+             )",
             [],
             |row| row.get(0),
         )?;

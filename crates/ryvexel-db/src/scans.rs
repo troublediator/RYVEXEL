@@ -169,11 +169,23 @@ impl Database {
         Ok(())
     }
 
+    /// Close sessions left `running` by a process that exited mid-scan.
+    pub fn fail_interrupted_sessions(&self, finished_at: &str) -> Result<usize, DbError> {
+        Ok(self.connection().execute(
+            "UPDATE scan_sessions
+             SET status = 'failed', finished_at = ?1, checkpoint_json = NULL,
+                 error_code = 'SCAN_INTERRUPTED',
+                 error_message = 'The application closed before this scan finished.'
+             WHERE status = 'running'",
+            params![finished_at],
+        )?)
+    }
+
     pub fn paused_scan_session(&self) -> Result<Option<ScanSessionRecord>, DbError> {
         let id: Option<String> = self
             .connection()
             .query_row(
-                "SELECT id FROM scan_sessions WHERE status = 'paused' ORDER BY started_at DESC LIMIT 1",
+                "SELECT id FROM scan_sessions WHERE status = 'paused' ORDER BY started_at DESC, rowid DESC LIMIT 1",
                 [],
                 |row| row.get(0),
             )
@@ -197,7 +209,7 @@ impl Database {
         self.connection().execute(
             "UPDATE scan_sessions
              SET status = ?2, finished_at = ?3, files_checked = ?4, files_skipped = ?5,
-                 error_code = ?6, error_message = ?7
+                 error_code = ?6, error_message = ?7, checkpoint_json = NULL
              WHERE id = ?1",
             params![
                 session_id,
@@ -220,10 +232,12 @@ impl Database {
     ) -> Result<(), DbError> {
         let tx = self.connection().unchecked_transaction()?;
         for file in files {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO detected_files (
                     id, session_id, path, size_bytes, allocated_bytes, sha256, skip_reason, analysis_status
                  ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?
+            .execute(
                 params![
                     Uuid::new_v4().to_string(),
                     session_id,
@@ -237,7 +251,7 @@ impl Database {
             )?;
         }
         for item in metadata {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO file_metadata (
                     id, path, name, extension, size_bytes, allocated_bytes,
                     created_at_fs, modified_at_fs, accessed_at_fs, sha256, sha256_computed_at,
@@ -259,6 +273,8 @@ impl Database {
                     file_type = excluded.file_type,
                     analysis_status = excluded.analysis_status,
                     updated_at = excluded.updated_at",
+            )?
+            .execute(
                 params![
                     Uuid::new_v4().to_string(),
                     item.path,
@@ -333,17 +349,28 @@ impl Database {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<DetectedFileRecord>, DbError> {
+        self.search_detected_files(session_id, "", limit, offset)
+    }
+
+    /// Literal, ASCII case-insensitive substring search over stored paths.
+    pub fn search_detected_files(
+        &self,
+        session_id: &str,
+        query: &str,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<DetectedFileRecord>, DbError> {
         let mut stmt = self.connection().prepare(
             "SELECT d.id, d.path, COALESCE(m.name, d.path), d.size_bytes, d.allocated_bytes,
                     m.created_at_fs, m.modified_at_fs, m.accessed_at_fs, d.sha256,
                     d.skip_reason, d.analysis_status
              FROM detected_files d
              LEFT JOIN file_metadata m ON m.path = d.path
-             WHERE d.session_id = ?1
+             WHERE d.session_id = ?1 AND (?4 = '' OR instr(lower(d.path), lower(?4)) > 0)
              ORDER BY d.size_bytes DESC, d.path ASC
              LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = stmt.query_map(params![session_id, limit, offset], |row| {
+        let rows = stmt.query_map(params![session_id, limit, offset, query], |row| {
             Ok(DetectedFileRecord {
                 id: row.get(0)?,
                 path: row.get(1)?,
@@ -368,6 +395,18 @@ impl Database {
             |row| row.get(0),
         )?;
         Ok(count)
+    }
+
+    pub fn search_detected_file_count(&self, session_id: &str, query: &str) -> Result<i64, DbError> {
+        if query.is_empty() {
+            return self.detected_file_count(session_id);
+        }
+        Ok(self.connection().query_row(
+            "SELECT COUNT(*) FROM detected_files
+             WHERE session_id = ?1 AND instr(lower(path), lower(?2)) > 0",
+            params![session_id, query],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn session_size_totals(&self, session_id: &str) -> Result<(i64, Option<i64>), DbError> {
@@ -422,7 +461,7 @@ impl Database {
 
     pub fn disk_type_totals(&self, session_id: &str) -> Result<Vec<DiskTypeTotal>, DbError> {
         let mut stmt = self.connection().prepare(
-            "SELECT COALESCE(NULLIF(m.extension, ''), ''), COUNT(*), COALESCE(SUM(d.size_bytes), 0)
+            "SELECT LOWER(COALESCE(m.extension, '')), COUNT(*), COALESCE(SUM(d.size_bytes), 0)
              FROM detected_files d
              LEFT JOIN file_metadata m ON m.path = d.path
              WHERE d.session_id = ?1 AND d.skip_reason IS NULL
@@ -510,7 +549,7 @@ impl Database {
         let mut out = Vec::new();
         for group in groups {
             let (id, sha256, size_bytes, hardlink_only, wasted_bytes) = group?;
-            let mut member_stmt = self.connection().prepare(
+            let mut member_stmt = self.connection().prepare_cached(
                 "SELECT path FROM duplicate_group_members WHERE group_id = ?1 ORDER BY path",
             )?;
             let members = member_stmt
@@ -534,7 +573,7 @@ impl Database {
             .query_row(
                 "SELECT id FROM scan_sessions
                  WHERE kind IN ('quick', 'full', 'custom')
-                 ORDER BY started_at DESC LIMIT 1",
+                 ORDER BY (status IN ('running', 'paused')) DESC, started_at DESC, rowid DESC LIMIT 1",
                 [],
                 |row| row.get(0),
             )
@@ -568,6 +607,7 @@ fn parent_directory(path: &str) -> String {
     let trimmed = path.trim_end_matches(['/', '\\']);
     match trimmed.rfind(['/', '\\']) {
         Some(0) => trimmed[..1].to_string(),
+        Some(2) if trimmed.as_bytes()[1] == b':' => trimmed[..3].to_string(),
         Some(index) => trimmed[..index].to_string(),
         None => trimmed.to_string(),
     }

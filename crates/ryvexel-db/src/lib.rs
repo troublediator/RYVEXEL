@@ -78,12 +78,22 @@ impl Database {
                     quarantined_path: None,
                 },
             )),
-            Err(DbError::Integrity(_)) | Err(DbError::Sqlite(_)) | Err(DbError::Migration(_))
-                if path.exists() =>
-            {
+            Err(err) if path.exists() && is_damage(&err) => {
                 let stamp = OffsetDateTime::now_utc().unix_timestamp();
                 let quarantined = path.with_extension(format!("sqlite.corrupt-{stamp}"));
                 fs::rename(&path, &quarantined)?;
+                // A leftover WAL must not be replayed into the new database.
+                for suffix in ["-wal", "-shm"] {
+                    let sidecar = |base: &Path| {
+                        let mut name = base.as_os_str().to_os_string();
+                        name.push(suffix);
+                        PathBuf::from(name)
+                    };
+                    let old = sidecar(&path);
+                    if old.exists() {
+                        fs::rename(&old, sidecar(&quarantined))?;
+                    }
+                }
                 let db = Self::open(&path)?;
                 Ok((
                     db,
@@ -265,7 +275,7 @@ impl Database {
         let mut stmt = self.conn.prepare(
             "SELECT id, kind, status, started_at, finished_at, files_checked, files_skipped, threats_found
              FROM scan_sessions
-             ORDER BY started_at DESC
+             ORDER BY started_at DESC, rowid DESC
              LIMIT 1",
         )?;
         let mut rows = stmt.query([])?;
@@ -297,6 +307,31 @@ pub struct ScanSessionSummary {
     pub files_checked: i64,
     pub files_skipped: i64,
     pub threats_found: i64,
+}
+
+/// Only real damage justifies replacing the database. A newer schema, a busy
+/// lock, missing permissions or a full disk must leave the file in place.
+fn is_damage(err: &DbError) -> bool {
+    match err {
+        DbError::Integrity(_) => true,
+        DbError::Sqlite(inner) => sqlite_reports_damage(inner),
+        _ => false,
+    }
+}
+
+pub(crate) fn sqlite_reports_damage(err: &rusqlite::Error) -> bool {
+    matches!(
+        err.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+    )
+}
+
+pub(crate) fn sqlite_is_transient(err: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::*;
+    matches!(
+        err.sqlite_error_code(),
+        Some(DatabaseBusy | DatabaseLocked | ReadOnly | SystemIoFailure | DiskFull | CannotOpen | PermissionDenied)
+    )
 }
 
 fn write_setting(conn: &Connection, key: &str, value: &str) -> Result<(), DbError> {

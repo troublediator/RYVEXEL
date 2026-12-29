@@ -153,6 +153,18 @@ impl Database {
         Ok(())
     }
 
+    pub fn cleanup_status(&self, id: &str) -> Result<Option<String>, DbError> {
+        use rusqlite::OptionalExtension;
+        Ok(self
+            .connection()
+            .query_row(
+                "SELECT status FROM cleanup_history WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn get_cleanup_preview(&self, id: &str) -> Result<Option<(String, String)>, DbError> {
         let mut stmt = self
             .connection()
