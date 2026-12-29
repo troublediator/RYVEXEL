@@ -3,17 +3,8 @@ import { EmptyState } from "../../components/EmptyState";
 import { FileTable } from "../../components/FileTable";
 import { PageHeader } from "../../components/PageHeader";
 import { useLocale } from "../../i18n/LocaleContext";
-import {
-  cancelScan,
-  getDiskAnalysis,
-  getLatestDiskAnalysis,
-  getScanStatus,
-  listenProgress,
-  listMountedFilesystems,
-  pauseScan,
-  resumeScan,
-  startDiskAnalysis,
-} from "../../services/ipc";
+import { getDiskAnalysis, getLatestDiskAnalysis, listMountedFilesystems, startDiskAnalysis } from "../../services/ipc";
+import { useScanTask } from "../../services/useScanTask";
 import {
   isAppError,
   type AppError,
@@ -29,12 +20,17 @@ type FileSort = "size" | "modified" | "name";
 export function DiskAnalyzerPage() {
   const { messages, t } = useLocale();
   const [root, setRoot] = useState("");
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [analysis, setAnalysis] = useState<DiskAnalysisResponse | null>(null);
-  const [progressPath, setProgressPath] = useState("");
   const [error, setError] = useState<AppError | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [paused, setPaused] = useState(false);
+  const task = useScanTask<DiskAnalysisResponse>({
+    load: getDiskAnalysis,
+    progressEvent: "disk:progress",
+    doneEvent: "disk:completed",
+    startError: messages.disk.startError,
+    actionError: messages.common.actionError,
+    onError: setError,
+  });
+  const { sessionId, result: analysis, busy, paused, pending, progressPath, adopt } = task;
+  const blocked = busy || paused || pending;
   const [mounts, setMounts] = useState<MountedFilesystemList | null>(null);
   const [fileQuery, setFileQuery] = useState("");
   const [fileSort, setFileSort] = useState<FileSort>("size");
@@ -63,9 +59,7 @@ export function DiskAnalyzerPage() {
     getLatestDiskAnalysis()
       .then((value) => {
         if (!cancelled && value) {
-          setAnalysis(value);
-          setSessionId(value.session.id);
-          setPaused(value.session.status === "paused");
+          adopt(value);
           setBrowsePath(null);
         }
       })
@@ -77,85 +71,17 @@ export function DiskAnalyzerPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
-
-  useEffect(() => {
-    if (!sessionId || !busy) {
-      return;
-    }
-    let unlistenProgress: (() => void) | undefined;
-    let unlistenDone: (() => void) | undefined;
-    const refresh = () => {
-      getDiskAnalysis(sessionId)
-        .then(setAnalysis)
-        .catch((reason: unknown) => {
-          if (isAppError(reason)) {
-            setError(reason);
-          }
-        });
-      getScanStatus(sessionId)
-        .then((session) => {
-          if (session.status !== "running") {
-            setBusy(false);
-            setPaused(session.status === "paused");
-          }
-        })
-        .catch(() => undefined);
-    };
-    listenProgress("disk:progress", (payload) => {
-      if (payload.sessionId === sessionId) {
-        setProgressPath(payload.currentPath);
-      }
-    }).then((fn) => {
-      unlistenProgress = fn;
-    });
-    listenProgress("disk:completed", refresh).then((fn) => {
-      unlistenDone = fn;
-    });
-    let unlistenPaused: (() => void) | undefined;
-    listenProgress("scan:paused", refresh).then((fn) => {
-      unlistenPaused = fn;
-    });
-    const timer = window.setInterval(refresh, 500);
-    return () => {
-      window.clearInterval(timer);
-      unlistenProgress?.();
-      unlistenDone?.();
-      unlistenPaused?.();
-    };
-  }, [busy, sessionId]);
+  }, [adopt]);
 
   async function onAnalyze(event: FormEvent) {
     event.preventDefault();
-    setError(null);
-    try {
-      const started = await startDiskAnalysis(root);
-      setSessionId(started.sessionId);
-      setPaused(false);
-      setBusy(true);
-      setBrowsePath(null);
-      setFileQuery("");
-    } catch (reason: unknown) {
-      setBusy(false);
-      setError(
-        isAppError(reason)
-          ? reason
-          : { code: "IPC_ERROR", message: messages.disk.startError, details: null },
-      );
-    }
-  }
-
-  async function onCancel() {
-    if (!sessionId) {
-      return;
-    }
-    try {
-      await cancelScan(sessionId);
-    } catch (reason: unknown) {
-      if (isAppError(reason)) {
-        setError(reason);
-      }
-    }
+    await task.start(
+      () => startDiskAnalysis(root),
+      () => {
+        setBrowsePath(null);
+        setFileQuery("");
+      },
+    );
   }
 
   return (
@@ -219,44 +145,31 @@ export function DiskAnalyzerPage() {
           />
         </div>
         <div className="actions">
-          <button className="button" type="submit" disabled={busy || root.trim() === ""}>
+          <button className="button" type="submit" disabled={blocked || root.trim() === ""}>
             {messages.disk.analyze}
           </button>
           <button
             className="button secondary"
             type="button"
-            disabled={!busy || !sessionId}
-            onClick={() => {
-              if (!sessionId) return;
-              pauseScan(sessionId).catch((reason: unknown) => {
-                if (isAppError(reason)) setError(reason);
-              });
-            }}
+            disabled={!busy || pending || !sessionId}
+            onClick={() => void task.pause()}
           >
             {messages.common.pause}
           </button>
           <button
             className="button secondary"
             type="button"
-            disabled={!paused || !sessionId}
-            onClick={() => {
-              if (!sessionId) {
-                return;
-              }
-              setPaused(false);
-              setBusy(true);
-              resumeScan(sessionId).catch((reason: unknown) => {
-                setBusy(false);
-                setPaused(true);
-                if (isAppError(reason)) {
-                  setError(reason);
-                }
-              });
-            }}
+            disabled={!paused || pending || !sessionId}
+            onClick={() => void task.resume()}
           >
             {messages.common.resume}
           </button>
-          <button className="button secondary" type="button" onClick={onCancel} disabled={!busy && !paused}>
+          <button
+            className="button secondary"
+            type="button"
+            disabled={(!busy && !paused) || pending || !sessionId}
+            onClick={() => void task.cancel()}
+          >
             {messages.common.cancel}
           </button>
         </div>
@@ -277,6 +190,11 @@ export function DiskAnalyzerPage() {
                 skipped: analysis.session.filesSkipped,
               })}
             </p>
+            {analysis.session.errorMessage ? (
+              <p className="status-text">
+                {t(messages.common.sessionError, { message: analysis.session.errorMessage })}
+              </p>
+            ) : null}
             <p>{t(messages.disk.totalSize, { bytes: analysis.totalBytes })}</p>
             <p>
               {analysis.allocatedBytes === null
@@ -444,7 +362,8 @@ function parentBrowsePath(browsePath: string | null): string | null {
   if (index <= 0) {
     return null;
   }
-  return normalized.slice(0, index);
+  const parent = normalized.slice(0, index);
+  return /^[A-Za-z]:$/.test(parent) ? `${parent}/` : parent;
 }
 
 function foldersForBrowse(

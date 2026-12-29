@@ -53,5 +53,7 @@ describe("QuarantinePage", () => {
       ),
     );
     expect(submit).not.toBeDisabled();
+    fireEvent.change(path, { target: { value: "/tmp/other.bin" } });
+    expect(submit).toBeDisabled();
   });
 });

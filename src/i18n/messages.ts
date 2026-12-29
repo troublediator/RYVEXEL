@@ -11,6 +11,11 @@ export type Messages = {
   yes: string;
   no: string;
   common: {
+    sessionError: string;
+    actionError: string;
+    previousPage: string;
+    nextPage: string;
+    pageRange: string;
     pause: string;
     resume: string;
     cancel: string;
@@ -67,11 +72,9 @@ export type Messages = {
     saveError: string;
     saved: string;
     loadMode: string;
+    loadModeHelp: string;
     historySessionLimit: string;
     historyMaxAge: string;
-    hideStore: string;
-    hideStoreHidden: string;
-    hideStoreAllowed: string;
     language: string;
     languageRu: string;
     languageEn: string;
@@ -80,6 +83,9 @@ export type Messages = {
     loading: string;
   };
   scanner: {
+    confirmFull: string;
+    searchFiles: string;
+    noSearchMatch: string;
     title: string;
     description: string;
     startError: string;
@@ -279,6 +285,11 @@ export const en: Messages = {
   yes: "yes",
   no: "no",
   common: {
+    sessionError: "Scan error: {message}",
+    actionError: "The action failed.",
+    previousPage: "Previous page",
+    nextPage: "Next page",
+    pageRange: "Files {from}–{to} of {total}",
     pause: "Pause",
     resume: "Resume",
     cancel: "Cancel",
@@ -339,11 +350,9 @@ export const en: Messages = {
     saveError: "Settings could not be saved.",
     saved: "Settings saved to the local database.",
     loadMode: "Load mode",
+    loadModeHelp: "low rests longest between file batches, balanced rests briefly, performance does not rest.",
     historySessionLimit: "History session limit",
     historyMaxAge: "History maximum age, days",
-    hideStore: "Hide store block",
-    hideStoreHidden: "Hidden",
-    hideStoreAllowed: "Allowed when a shop URL exists",
     language: "Interface language",
     languageRu: "Russian",
     languageEn: "English",
@@ -353,6 +362,9 @@ export const en: Messages = {
     loading: "Loading settings…",
   },
   scanner: {
+    confirmFull: "I confirm a full scan of all {count} listed roots. It may take a long time.",
+    searchFiles: "Search stored files",
+    noSearchMatch: "No stored files matched this search.",
     title: "Security Scanner",
     description:
       "Scan one selected directory with the local detector. This page shows only stored results. It does not promise complete detection and does not replace Microsoft Defender.",
@@ -594,6 +606,11 @@ export const ru: Messages = {
   yes: "да",
   no: "нет",
   common: {
+    sessionError: "Ошибка сканирования: {message}",
+    actionError: "Не удалось выполнить действие.",
+    previousPage: "Предыдущая страница",
+    nextPage: "Следующая страница",
+    pageRange: "Файлы {from}–{to} из {total}",
     pause: "Пауза",
     resume: "Продолжить",
     cancel: "Отмена",
@@ -654,11 +671,9 @@ export const ru: Messages = {
     saveError: "Не удалось сохранить настройки.",
     saved: "Настройки сохранены в локальной базе.",
     loadMode: "Режим нагрузки",
+    loadModeHelp: "low делает самые длинные паузы между пачками файлов, balanced — короткие, performance работает без пауз.",
     historySessionLimit: "Лимит сеансов в истории",
     historyMaxAge: "Максимальный возраст истории, дни",
-    hideStore: "Скрыть блок магазина",
-    hideStoreHidden: "Скрыт",
-    hideStoreAllowed: "Показывать, если есть адрес магазина",
     language: "Язык интерфейса",
     languageRu: "Русский",
     languageEn: "English",
@@ -668,6 +683,9 @@ export const ru: Messages = {
     loading: "Загрузка настроек…",
   },
   scanner: {
+    confirmFull: "Подтверждаю полное сканирование всех перечисленных корней ({count}). Это может занять много времени.",
+    searchFiles: "Поиск по сохранённым файлам",
+    noSearchMatch: "Сохранённых файлов по этому запросу нет.",
     title: "Сканер безопасности",
     description:
       "Сканирует выбранный каталог локальным детектором. Показываются только сохранённые результаты. Полное обнаружение не обещается; Microsoft Defender не заменяется.",

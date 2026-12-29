@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PageHeader } from "../../components/PageHeader";
 import { useLocale } from "../../i18n/LocaleContext";
 import type { Locale } from "../../i18n/messages";
@@ -20,8 +20,12 @@ export function SettingsPage() {
   const [status, setStatus] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
+  // Read once: reloading on a language change would drop unsaved edits.
+  const initial = useRef({ locale, loadError: messages.settings.loadError });
+
   useEffect(() => {
     let cancelled = false;
+    const { locale, loadError } = initial.current;
     getSettings()
       .then((value) => {
         if (!cancelled) {
@@ -43,7 +47,7 @@ export function SettingsPage() {
               ? reason
               : {
                   code: "IPC_ERROR",
-                  message: messages.settings.loadError,
+                  message: loadError,
                   details: null,
                 },
           );
@@ -52,7 +56,7 @@ export function SettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [locale, messages.settings.loadError]);
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -70,6 +74,7 @@ export function SettingsPage() {
       }
       setStatus(messages.settings.saved);
     } catch (reason: unknown) {
+      setSettings((current) => (current ? { ...current, uiLanguage: locale } : current));
       setError(
         isAppError(reason)
           ? reason
@@ -94,7 +99,9 @@ export function SettingsPage() {
       await setLocale(next);
       if (previousError?.code !== "IPC_UNAVAILABLE") {
         const saved = await getSettings();
-        setSettings(saved);
+        setSettings((current) =>
+          current ? { ...current, uiLanguage: saved.uiLanguage } : saved,
+        );
         setError(null);
       }
     } catch (reason: unknown) {
@@ -156,6 +163,7 @@ export function SettingsPage() {
                 </option>
               ))}
             </select>
+            <p className="muted">{messages.settings.loadModeHelp}</p>
           </div>
           <div className="field">
             <label htmlFor="history-session-limit">
@@ -164,6 +172,7 @@ export function SettingsPage() {
             <input
               id="history-session-limit"
               type="number"
+              required
               min={1}
               max={10000}
               value={settings.historySessionLimit}
@@ -180,6 +189,7 @@ export function SettingsPage() {
             <input
               id="history-max-age"
               type="number"
+              required
               min={1}
               max={3650}
               value={settings.historyMaxAgeDays}
@@ -190,22 +200,6 @@ export function SettingsPage() {
                 })
               }
             />
-          </div>
-          <div className="field">
-            <label htmlFor="hide-store">{messages.settings.hideStore}</label>
-            <select
-              id="hide-store"
-              value={settings.hideStoreBlock ? "true" : "false"}
-              onChange={(event) =>
-                setSettings({
-                  ...settings,
-                  hideStoreBlock: event.target.value === "true",
-                })
-              }
-            >
-              <option value="true">{messages.settings.hideStoreHidden}</option>
-              <option value="false">{messages.settings.hideStoreAllowed}</option>
-            </select>
           </div>
           <div className="actions">
             <button className="button" type="submit" disabled={saving}>

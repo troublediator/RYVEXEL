@@ -9,7 +9,7 @@ import {
   restoreQuarantineItem,
   verifyQuarantineItem,
 } from "../../services/ipc";
-import { isAppError, type AppError, type QuarantineItem } from "../../types/ipc";
+import { isAppError, toAppError, type AppError, type QuarantineItem } from "../../types/ipc";
 
 export function QuarantinePage() {
   const { messages, t } = useLocale();
@@ -77,46 +77,32 @@ export function QuarantinePage() {
     }
   }
 
-  async function onVerify(item: QuarantineItem) {
+  async function runAction(action: () => Promise<unknown>) {
+    if (busy) {
+      return;
+    }
     setError(null);
+    setBusy(true);
     try {
-      await verifyQuarantineItem(item.id);
-      await refresh();
+      await action();
     } catch (reasonValue: unknown) {
-      if (isAppError(reasonValue)) {
-        setError(reasonValue);
-      }
-      await refresh().catch(() => undefined);
+      setError(toAppError(reasonValue, messages.common.actionError));
+    } finally {
+      // A failed restore can still change the stored status.
+      await refresh().catch((reasonValue: unknown) => {
+        setError((current) => current ?? toAppError(reasonValue, messages.common.actionError));
+      });
+      setBusy(false);
     }
   }
 
-  async function onRestore(item: QuarantineItem) {
-    setError(null);
-    try {
-      await restoreQuarantineItem(
-        item.id,
-        confirmRestore[item.id] === true,
-        confirmOverwrite[item.id] === true,
-      );
-      await refresh();
-    } catch (reasonValue: unknown) {
-      if (isAppError(reasonValue)) {
-        setError(reasonValue);
-      }
-    }
-  }
-
-  async function onDelete(item: QuarantineItem) {
-    setError(null);
-    try {
-      await deleteQuarantineItem(item.id, confirmDelete[item.id] === true);
-      await refresh();
-    } catch (reasonValue: unknown) {
-      if (isAppError(reasonValue)) {
-        setError(reasonValue);
-      }
-    }
-  }
+  const onVerify = (item: QuarantineItem) => runAction(() => verifyQuarantineItem(item.id));
+  const onRestore = (item: QuarantineItem) =>
+    runAction(() =>
+      restoreQuarantineItem(item.id, confirmRestore[item.id] === true, confirmOverwrite[item.id] === true),
+    );
+  const onDelete = (item: QuarantineItem) =>
+    runAction(() => deleteQuarantineItem(item.id, confirmDelete[item.id] === true));
 
   return (
     <>
@@ -135,7 +121,10 @@ export function QuarantinePage() {
           <input
             id="quarantine-path"
             value={path}
-            onChange={(event) => setPath(event.target.value)}
+            onChange={(event) => {
+              setPath(event.target.value);
+              setConfirmQuarantine(false);
+            }}
             placeholder="/absolute/path/file"
             autoComplete="off"
           />
@@ -215,6 +204,7 @@ export function QuarantinePage() {
                       <button
                         className="button secondary"
                         type="button"
+                        disabled={busy}
                         onClick={() => onVerify(item)}
                       >
                         {messages.quarantine.checkIntegrity}
@@ -250,7 +240,7 @@ export function QuarantinePage() {
                           <button
                             className="button secondary"
                             type="button"
-                            disabled={confirmRestore[item.id] !== true}
+                            disabled={busy || confirmRestore[item.id] !== true}
                             onClick={() => onRestore(item)}
                           >
                             {messages.quarantine.restore}
@@ -275,7 +265,7 @@ export function QuarantinePage() {
                       <button
                         className="button secondary"
                         type="button"
-                        disabled={confirmDelete[item.id] !== true}
+                        disabled={busy || confirmDelete[item.id] !== true}
                         onClick={() => onDelete(item)}
                       >
                         {messages.quarantine.deletePermanently}

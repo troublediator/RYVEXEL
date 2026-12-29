@@ -9,6 +9,7 @@ import {
 } from "../../services/ipc";
 import {
   isAppError,
+  toAppError,
   type AppError,
   type ApplicationInventory,
   type ResidualListing,
@@ -38,14 +39,19 @@ export function ApplicationManagerPage() {
     };
   }, []);
 
+  const [busy, setBusy] = useState(false);
+
   async function onRefresh() {
     setError(null);
+    setBusy(true);
     try {
       setInventory(await refreshApplicationInventory());
+      // Refreshing replaces the stored ids.
+      setResiduals(null);
     } catch (reason: unknown) {
-      if (isAppError(reason)) {
-        setError(reason);
-      }
+      setError(toAppError(reason, messages.common.actionError));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -54,9 +60,7 @@ export function ApplicationManagerPage() {
     try {
       setResiduals(await listApplicationResiduals(appId));
     } catch (reason: unknown) {
-      if (isAppError(reason)) {
-        setError(reason);
-      }
+      setError(toAppError(reason, messages.common.actionError));
     }
   }
 
@@ -81,7 +85,7 @@ export function ApplicationManagerPage() {
               className="button"
               type="button"
               onClick={onRefresh}
-              disabled={!inventory.uninstallSourcesAvailable}
+              disabled={busy || !inventory.uninstallSourcesAvailable}
             >
               {messages.apps.readUninstall}
             </button>

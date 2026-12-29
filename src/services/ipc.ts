@@ -9,7 +9,6 @@ import {
   type CleanupPreview,
   type CleanupResult,
   type DiskAnalysisResponse,
-  type DuplicateGroupRecord,
   type HistorySnapshot,
   type MountedFilesystemList,
   type ProgressPayload,
@@ -18,7 +17,6 @@ import {
   type QuarantineList,
   type ScanProfile,
   type ScanResultsResponse,
-  type ScanSessionRecord,
   type SettingsPatch,
   type SystemMonitorSnapshot,
   type SystemOverview,
@@ -106,8 +104,13 @@ export function getScanProfiles(): Promise<ScanProfile[]> {
   return call<ScanProfile[]>("get_scan_profiles");
 }
 
-export function startProfileScan(kind: "quick" | "full"): Promise<{ sessionId: string }> {
-  return call<{ sessionId: string }>("start_profile_scan", { request: { kind } });
+export function startProfileScan(
+  kind: "quick" | "full",
+  confirmAllVolumes = false,
+): Promise<{ sessionId: string }> {
+  return call<{ sessionId: string }>("start_profile_scan", {
+    request: { kind, confirmAllVolumes },
+  });
 }
 
 export function startDiskAnalysis(root: string): Promise<{ sessionId: string }> {
@@ -126,13 +129,13 @@ export function resumeScan(sessionId: string): Promise<void> {
   return call<void>("resume_scan", { request: { sessionId } });
 }
 
-export function getScanStatus(sessionId: string): Promise<ScanSessionRecord> {
-  return call<ScanSessionRecord>("get_scan_status", { request: { sessionId } });
-}
-
-export function getScanResults(sessionId: string): Promise<ScanResultsResponse> {
+export function getScanResults(
+  sessionId: string,
+  offset = 0,
+  query = "",
+): Promise<ScanResultsResponse> {
   return call<ScanResultsResponse>("get_scan_results", {
-    request: { sessionId, limit: 100, offset: 0 },
+    request: { sessionId, limit: 100, offset, query },
   });
 }
 
@@ -146,10 +149,6 @@ export function getLatestDiskAnalysis(): Promise<DiskAnalysisResponse | null> {
 
 export function getLatestScan(): Promise<ScanResultsResponse | null> {
   return call<ScanResultsResponse | null>("get_latest_scan");
-}
-
-export function findDuplicates(sessionId: string): Promise<DuplicateGroupRecord[]> {
-  return call<DuplicateGroupRecord[]>("find_duplicates", { request: { sessionId } });
 }
 
 export function listQuarantineItems(): Promise<QuarantineList> {

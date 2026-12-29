@@ -74,6 +74,7 @@ export function SystemMonitorPage() {
             key={item.id}
             className={tab === item.id ? "button" : "button secondary"}
             type="button"
+            aria-pressed={tab === item.id}
             onClick={() => setTab(item.id)}
           >
             {item.label}

@@ -69,5 +69,17 @@ describe("CleanupPage", () => {
       true,
     );
     expect(await screen.findByText(/Deleted 1 files, 12 bytes/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete selected paths" })).not.toBeInTheDocument();
+  });
+
+  it("drops the preview when the directory changes", async () => {
+    const user = userEvent.setup();
+    render(<LocaleProvider><CleanupPage /></LocaleProvider>);
+    const root = await screen.findByLabelText("Directory path");
+    await user.type(root, "/tmp/cleanup-root");
+    await user.click(screen.getByRole("button", { name: "Preview directory" }));
+    await screen.findByRole("button", { name: "Delete selected paths" });
+    await user.type(root, "2");
+    expect(screen.queryByRole("button", { name: "Delete selected paths" })).not.toBeInTheDocument();
   });
 });

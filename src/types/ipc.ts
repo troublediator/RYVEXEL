@@ -408,3 +408,7 @@ export function isAppError(value: unknown): value is AppError {
   const record = value as Record<string, unknown>;
   return typeof record.code === "string" && typeof record.message === "string";
 }
+
+export function toAppError(reason: unknown, fallback: string): AppError {
+  return isAppError(reason) ? reason : { code: "IPC_ERROR", message: fallback, details: null };
+}

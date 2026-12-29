@@ -18,7 +18,6 @@ vi.mock("../../services/ipc", () => ({
   getLatestDiskAnalysis: () => getLatestDiskAnalysis(),
   getDiskAnalysis: vi.fn(),
   startDiskAnalysis: vi.fn(),
-  getScanStatus: vi.fn(),
   pauseScan: vi.fn(),
   resumeScan: vi.fn(),
   cancelScan: vi.fn(),

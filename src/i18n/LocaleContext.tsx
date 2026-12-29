@@ -60,6 +60,10 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   const setLocale = useCallback(async (next: Locale) => {
     setLocaleState(next);
     try {
@@ -72,9 +76,10 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
       if (isAppError(reason) && reason.code === "IPC_UNAVAILABLE") {
         return;
       }
+      setLocaleState(locale);
       throw reason;
     }
-  }, []);
+  }, [locale]);
 
   const messages = catalogs[locale];
 

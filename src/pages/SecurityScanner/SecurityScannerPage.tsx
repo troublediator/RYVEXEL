@@ -3,132 +3,99 @@ import { EmptyState } from "../../components/EmptyState";
 import { FileTable } from "../../components/FileTable";
 import { PageHeader } from "../../components/PageHeader";
 import { useLocale } from "../../i18n/LocaleContext";
-import {
-  cancelScan,
-  getLatestScan,
-  getScanProfiles,
-  getScanResults,
-  getScanStatus,
-  listenProgress,
-  pauseScan,
-  resumeScan,
-  startProfileScan,
-  startScan,
-} from "../../services/ipc";
+import { getLatestScan, getScanProfiles, getScanResults, startProfileScan, startScan } from "../../services/ipc";
+import { useScanTask } from "../../services/useScanTask";
 import {
   isAppError,
+  toAppError,
   type AppError,
   type ScanProfile,
   type ScanResultsResponse,
 } from "../../types/ipc";
 
+const PAGE_SIZE = 100;
+
 export function SecurityScannerPage() {
   const { messages, t } = useLocale();
   const [root, setRoot] = useState("");
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [results, setResults] = useState<ScanResultsResponse | null>(null);
-  const [progressPath, setProgressPath] = useState("");
   const [error, setError] = useState<AppError | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [profiles, setProfiles] = useState<ScanProfile[]>([]);
+  const [confirmFull, setConfirmFull] = useState(false);
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [paged, setPaged] = useState(false);
+  const task = useScanTask<ScanResultsResponse>({
+    load: (id) => getScanResults(id),
+    progressEvent: "scan:progress",
+    doneEvent: "scan:completed",
+    startError: messages.scanner.startError,
+    actionError: messages.common.actionError,
+    onError: setError,
+  });
+  const { sessionId, result: results, busy, paused, pending, progressPath, adopt, setResult } = task;
+  const blocked = busy || paused || pending;
 
   useEffect(() => {
     let cancelled = false;
+    const fail = (reason: unknown) => {
+      if (!cancelled && isAppError(reason) && reason.code !== "IPC_UNAVAILABLE") {
+        setError(reason);
+      }
+    };
     getScanProfiles()
       .then((value) => {
         if (!cancelled) {
           setProfiles(value);
         }
       })
-      .catch((reason: unknown) => {
-        if (!cancelled && isAppError(reason) && reason.code !== "IPC_UNAVAILABLE") {
-          setError(reason);
-        }
-      });
+      .catch(fail);
     getLatestScan()
       .then((value) => {
         if (!cancelled && value) {
-          setResults(value);
-          setSessionId(value.session.id);
-          setPaused(value.session.status === "paused");
+          adopt(value);
+        }
+      })
+      .catch(fail);
+    return () => {
+      cancelled = true;
+    };
+  }, [adopt]);
+
+  useEffect(() => {
+    if (!paged || !sessionId || busy) {
+      return;
+    }
+    let cancelled = false;
+    getScanResults(sessionId, offset, query.trim())
+      .then((value) => {
+        if (!cancelled) {
+          setResult(value);
         }
       })
       .catch((reason: unknown) => {
-        if (!cancelled && isAppError(reason) && reason.code !== "IPC_UNAVAILABLE") {
-          setError(reason);
+        if (!cancelled) {
+          setError(toAppError(reason, messages.common.actionError));
         }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [busy, messages.common.actionError, offset, paged, query, sessionId, setResult]);
 
-  useEffect(() => {
-    if (!sessionId || !busy) {
-      return;
-    }
-    const refresh = () => {
-      getScanResults(sessionId).then(setResults).catch(() => undefined);
-      getScanStatus(sessionId)
-        .then((session) => {
-          if (session.status !== "running") {
-            setBusy(false);
-            setPaused(session.status === "paused");
-          }
-        })
-        .catch(() => undefined);
-    };
-    let stopProgress: (() => void) | undefined;
-    let stopDone: (() => void) | undefined;
-    let stopCancel: (() => void) | undefined;
-    listenProgress("scan:progress", (payload) => {
-      if (payload.sessionId === sessionId) {
-        setProgressPath(payload.currentPath);
-      }
-    }).then((fn) => {
-      stopProgress = fn;
-    });
-    listenProgress("scan:completed", refresh).then((fn) => {
-      stopDone = fn;
-    });
-    listenProgress("scan:cancelled", refresh).then((fn) => {
-      stopCancel = fn;
-    });
-    let stopPause: (() => void) | undefined;
-    listenProgress("scan:paused", refresh).then((fn) => {
-      stopPause = fn;
-    });
-    const timer = window.setInterval(refresh, 500);
-    return () => {
-      window.clearInterval(timer);
-      stopProgress?.();
-      stopDone?.();
-      stopCancel?.();
-      stopPause?.();
-    };
-  }, [busy, sessionId]);
-
-  async function beginScan(start: () => Promise<{ sessionId: string }>) {
-    setError(null);
-    try {
-      const started = await start();
-      setSessionId(started.sessionId);
-      setPaused(false);
-      setBusy(true);
-    } catch (reason: unknown) {
-      setBusy(false);
-      setError(
-        isAppError(reason)
-          ? reason
-          : { code: "IPC_ERROR", message: messages.scanner.startError, details: null },
-      );
-    }
+  function resetPaging() {
+    setQuery("");
+    setOffset(0);
+    setPaged(false);
   }
 
   async function onScan(event: FormEvent) {
     event.preventDefault();
-    await beginScan(() => startScan(root));
+    await task.start(() => startScan(root), resetPaging);
+  }
+
+  function goTo(next: number) {
+    setOffset(next);
+    setPaged(true);
   }
 
   return (
@@ -147,13 +114,33 @@ export function SecurityScannerPage() {
         <p className="muted">{messages.scanner.profilesHelp}</p>
         {profiles.map((profile) => (
           <div key={profile.kind} style={{ marginTop: 12 }}>
+            {profile.kind === "full" && profile.roots.length > 0 ? (
+              <label style={{ display: "block", marginBottom: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={confirmFull}
+                  disabled={blocked}
+                  onChange={(event) => setConfirmFull(event.target.checked)}
+                />{" "}
+                {t(messages.scanner.confirmFull, { count: profile.roots.length })}
+              </label>
+            ) : null}
             <button
               className="button"
               type="button"
-              disabled={busy || paused || profile.roots.length === 0}
-              onClick={() =>
-                beginScan(() => startProfileScan(profile.kind === "full" ? "full" : "quick"))
+              disabled={
+                blocked || profile.roots.length === 0 || (profile.kind === "full" && !confirmFull)
               }
+              onClick={() => {
+                const full = profile.kind === "full";
+                void task.start(
+                  () => startProfileScan(full ? "full" : "quick", full && confirmFull),
+                  () => {
+                    resetPaging();
+                    setConfirmFull(false);
+                  },
+                );
+              }}
             >
               {profile.kind === "full"
                 ? messages.scanner.fullScan
@@ -166,7 +153,7 @@ export function SecurityScannerPage() {
                 </li>
               ))}
               {profile.unavailable.map((item) => (
-                <li key={`${profile.kind}-${item.label}`}>
+                <li key={`${profile.kind}-${item.label}-${item.path ?? ""}`}>
                   {item.label}: {item.reason}
                 </li>
               ))}
@@ -189,53 +176,30 @@ export function SecurityScannerPage() {
           />
         </div>
         <div className="actions">
-          <button className="button" type="submit" disabled={busy || root.trim() === ""}>
+          <button className="button" type="submit" disabled={blocked || root.trim() === ""}>
             {messages.scanner.scanDirectory}
           </button>
           <button
             className="button secondary"
             type="button"
-            disabled={!busy || !sessionId}
-            onClick={() => {
-              if (!sessionId) return;
-              pauseScan(sessionId).catch((reason: unknown) => {
-                if (isAppError(reason)) setError(reason);
-              });
-            }}
+            disabled={!busy || pending || !sessionId}
+            onClick={() => void task.pause()}
           >
             {messages.common.pause}
           </button>
           <button
             className="button secondary"
             type="button"
-            disabled={!paused || !sessionId}
-            onClick={() => {
-              if (!sessionId) {
-                return;
-              }
-              setPaused(false);
-              setBusy(true);
-              resumeScan(sessionId).catch((reason: unknown) => {
-                setBusy(false);
-                setPaused(true);
-                if (isAppError(reason)) {
-                  setError(reason);
-                }
-              });
-            }}
+            disabled={!paused || pending || !sessionId}
+            onClick={() => void task.resume()}
           >
             {messages.common.resume}
           </button>
           <button
             className="button secondary"
             type="button"
-            disabled={(!busy && !paused) || !sessionId}
-            onClick={() => {
-              if (!sessionId) return;
-              cancelScan(sessionId).catch((reason: unknown) => {
-                if (isAppError(reason)) setError(reason);
-              });
-            }}
+            disabled={(!busy && !paused) || pending || !sessionId}
+            onClick={() => void task.cancel()}
           >
             {messages.common.cancel}
           </button>
@@ -257,8 +221,61 @@ export function SecurityScannerPage() {
                 skipped: results.session.filesSkipped,
               })}
             </p>
+            {results.session.errorMessage ? (
+              <p className="status-text">
+                {t(messages.common.sessionError, { message: results.session.errorMessage })}
+              </p>
+            ) : null}
             <ThreatResults scan={results.threatScan} />
-            <FileTable files={results.files} />
+            <div className="field" style={{ margin: "12px 0" }}>
+              <label htmlFor="scan-file-search">{messages.scanner.searchFiles}</label>
+              <input
+                id="scan-file-search"
+                type="search"
+                maxLength={100}
+                value={query}
+                disabled={busy}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  goTo(0);
+                }}
+                autoComplete="off"
+              />
+            </div>
+            {results.totalFiles > 0 ? (
+              <p className="muted">
+                {t(messages.common.pageRange, {
+                  from: offset + 1,
+                  to: offset + results.files.length,
+                  total: results.totalFiles,
+                })}
+              </p>
+            ) : null}
+            {query.trim() && results.files.length === 0 ? (
+              <p className="muted">{messages.scanner.noSearchMatch}</p>
+            ) : (
+              <FileTable files={results.files} />
+            )}
+            {results.totalFiles > PAGE_SIZE || offset > 0 ? (
+              <div className="actions">
+                <button
+                  className="button secondary"
+                  type="button"
+                  disabled={busy || offset === 0}
+                  onClick={() => goTo(Math.max(0, offset - PAGE_SIZE))}
+                >
+                  {messages.common.previousPage}
+                </button>
+                <button
+                  className="button secondary"
+                  type="button"
+                  disabled={busy || offset + PAGE_SIZE >= results.totalFiles}
+                  onClick={() => goTo(offset + PAGE_SIZE)}
+                >
+                  {messages.common.nextPage}
+                </button>
+              </div>
+            ) : null}
           </section>
         ) : (
           <EmptyState detail={messages.scanner.emptyDetail} />

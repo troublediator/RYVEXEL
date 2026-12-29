@@ -10,6 +10,7 @@ import {
 } from "../../services/ipc";
 import {
   isAppError,
+  toAppError,
   type AppError,
   type CleanupCategoryPreview,
   type CleanupPreview,
@@ -98,8 +99,8 @@ export function CleanupPage() {
     let cancelled = false;
     getCleanupCategories()
       .then((value) => {
-        if (!cancelled && value.length > 0 && previewCategories === null) {
-          setPreviewCategories(value);
+        if (!cancelled && value.length > 0) {
+          setPreviewCategories((current) => current ?? value);
         }
       })
       .catch((reason: unknown) => {
@@ -110,13 +111,17 @@ export function CleanupPage() {
     return () => {
       cancelled = true;
     };
-  }, [previewCategories]);
+  }, []);
 
   async function onPreview(event: FormEvent) {
     event.preventDefault();
     setError(null);
     setResult(null);
     setConfirmed(false);
+    // A failed preview must not leave the previous one executable.
+    setPreview(null);
+    setPreviewCategories(null);
+    setSelected({});
     setBusy(true);
     try {
       const next = await previewCleanupDirectory(root);
@@ -144,20 +149,23 @@ export function CleanupPage() {
   }
 
   async function onExecute() {
-    if (!preview) {
+    if (!preview || busy) {
       return;
     }
     setError(null);
+    setBusy(true);
     const confirmedPaths = Object.entries(selected)
       .filter(([, checked]) => checked)
       .map(([path]) => path);
     try {
       const next = await executeCleanupPreview(preview.id, confirmedPaths, confirmed);
       setResult(next);
+      setPreview(null);
+      setConfirmed(false);
     } catch (reason: unknown) {
-      if (isAppError(reason)) {
-        setError(reason);
-      }
+      setError(toAppError(reason, messages.common.actionError));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -180,7 +188,11 @@ export function CleanupPage() {
           <input
             id="cleanup-root"
             value={root}
-            onChange={(event) => setRoot(event.target.value)}
+            onChange={(event) => {
+              setRoot(event.target.value);
+              setPreview(null);
+              setConfirmed(false);
+            }}
             placeholder={messages.common.pathPlaceholder}
             autoComplete="off"
           />
@@ -251,7 +263,7 @@ export function CleanupPage() {
             <button
               className="button"
               type="button"
-              disabled={!confirmed || selectedCount === 0}
+              disabled={busy || !confirmed || selectedCount === 0}
               onClick={onExecute}
             >
               {messages.cleanup.deleteSelected}

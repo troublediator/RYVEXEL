@@ -50,6 +50,14 @@ describe("settings", () => {
 
     const loadMode = await screen.findByLabelText("Load mode");
     expect(loadMode).toHaveValue("balanced");
+    expect(screen.queryByLabelText("Hide store block")).not.toBeInTheDocument();
+    await user.clear(screen.getByLabelText("History session limit"));
+    await user.type(screen.getByLabelText("History session limit"), "7");
+    await user.selectOptions(screen.getByTestId("settings-language"), "ru");
+    await screen.findByRole("heading", { level: 1, name: "Настройки" });
+    expect(document.getElementById("history-session-limit")).toHaveValue(7);
+    await user.selectOptions(screen.getByTestId("settings-language"), "en");
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
     await user.selectOptions(loadMode, "low");
     await user.click(screen.getByRole("button", { name: "Save settings" }));
     expect(updateSettings).toHaveBeenCalled();

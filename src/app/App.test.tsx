@@ -81,20 +81,6 @@ vi.mock("../services/ipc", () => ({
   resumeScan: () => Promise.resolve(),
   getDiskAnalysis: () => Promise.resolve(null),
   getScanResults: () => Promise.resolve(null),
-  getScanStatus: () =>
-    Promise.resolve({
-      id: "scan-1",
-      kind: "custom",
-      status: "completed",
-      loadMode: "balanced",
-      startedAt: "2026-12-21T00:00:00Z",
-      finishedAt: "2026-12-21T00:00:01Z",
-      filesChecked: 0,
-      filesSkipped: 0,
-      threatsFound: 0,
-      errorCode: null,
-      errorMessage: null,
-    }),
   listenProgress: () => Promise.resolve(() => undefined),
   listQuarantineItems: () =>
     Promise.resolve({
