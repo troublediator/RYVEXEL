@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 const MAX_SECTIONS: usize = 96;
 const MAX_IMPORTS: usize = 256;
+const MAX_DESCRIPTORS: usize = 1024;
+const MAX_THUNKS: usize = 16_384;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +137,7 @@ fn parse_pe_inner(data: &[u8]) -> Result<PeInfo, String> {
 
     let imports = read_imports(
         data,
+        magic == 0x20b,
         &sections,
         section_table,
         data_dir_offset,
@@ -164,6 +167,7 @@ fn parse_pe_inner(data: &[u8]) -> Result<PeInfo, String> {
 
 fn read_imports(
     data: &[u8],
+    wide: bool,
     sections: &[PeSection],
     section_table: usize,
     data_dir_offset: usize,
@@ -184,7 +188,8 @@ fn read_imports(
     let mut descriptor = rva_to_offset(data, sections, section_table, import_rva)
         .ok_or("import directory RVA could not be mapped")?;
     let mut imports = Vec::new();
-    loop {
+    let mut thunks_left = MAX_THUNKS;
+    for _ in 0..MAX_DESCRIPTORS {
         if descriptor + 20 > data.len() {
             return Err("import descriptor is truncated".into());
         }
@@ -206,15 +211,19 @@ fn read_imports(
         };
         if thunk_rva != 0 {
             if let Some(mut thunk) = rva_to_offset(data, sections, section_table, thunk_rva) {
-                loop {
-                    if thunk + 4 > data.len() {
-                        break;
-                    }
+                while thunks_left > 0 && thunk + 4 <= data.len() {
+                    thunks_left -= 1;
                     let value = read_u32(data, thunk)?;
-                    if value == 0 {
+                    let (empty, ordinal) = if wide {
+                        let high = read_u32(data, thunk + 4)?;
+                        (value == 0 && high == 0, high & 0x8000_0000 != 0)
+                    } else {
+                        (value == 0, value & 0x8000_0000 != 0)
+                    };
+                    if empty {
                         break;
                     }
-                    if value & 0x8000_0000 == 0 {
+                    if !ordinal {
                         if let Some(hint_offset) =
                             rva_to_offset(data, sections, section_table, value)
                         {
@@ -223,7 +232,7 @@ fn read_imports(
                             }
                         }
                     }
-                    thunk += 4;
+                    thunk += if wide { 8 } else { 4 };
                     if imports.len() >= MAX_IMPORTS {
                         return Ok(imports);
                     }
@@ -351,11 +360,9 @@ fn read_c_string(data: &[u8], offset: usize) -> Option<String> {
     }
     let end = data[offset..]
         .iter()
+        .take(257)
         .position(|byte| *byte == 0)
         .map(|index| offset + index)?;
-    if end - offset > 256 {
-        return None;
-    }
     Some(String::from_utf8_lossy(&data[offset..end]).into_owned())
 }
 

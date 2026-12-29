@@ -2,7 +2,9 @@ use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use ryvexel_paths::sha256_file;
+use std::io::Read;
+
+use ryvexel_paths::{open_regular_file, sha256_file};
 use serde::{Deserialize, Serialize};
 
 use crate::authenticode::{verify_authenticode, SignatureReport, SignatureState};
@@ -99,7 +101,7 @@ pub fn detector_status(engine: &EngineConfig) -> DetectorStatus {
 }
 
 pub fn analyze_file(engine: &EngineConfig, path: &Path, cancel: &AtomicBool) -> AnalysisOutcome {
-    let metadata = match fs::metadata(path) {
+    let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(err) => {
             return AnalysisOutcome::Skipped {
@@ -151,7 +153,7 @@ pub fn analyze_file(engine: &EngineConfig, path: &Path, cancel: &AtomicBool) -> 
 
     let signature = verify_authenticode(path);
     let bytes = if metadata.len() <= MAX_STATIC_BYTES {
-        fs::read(path).ok()
+        read_bounded(path).ok()
     } else {
         analysis_status = "hashed_too_large_for_static".into();
         None
@@ -231,6 +233,14 @@ pub fn analyze_file(engine: &EngineConfig, path: &Path, cancel: &AtomicBool) -> 
         signature,
         detections: correlate(detections),
     })
+}
+
+fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    open_regular_file(path)?
+        .take(MAX_STATIC_BYTES)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn heuristic_detection(

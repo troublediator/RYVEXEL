@@ -245,3 +245,58 @@ fn minimal_pe(writable_executable: bool) -> Vec<u8> {
     data[section_table + 36..section_table + 40].copy_from_slice(&characteristics.to_le_bytes());
     data
 }
+
+fn put32(data: &mut [u8], at: usize, value: u32) {
+    data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+#[test]
+fn pe32_plus_imports_use_eight_byte_thunks() {
+    let mut data = minimal_pe(false);
+    let optional = 0x80 + 24;
+    data[optional..optional + 2].copy_from_slice(&0x20b_u16.to_le_bytes());
+    put32(&mut data, optional + 92, 0);
+    put32(&mut data, optional + 108, 14);
+    put32(&mut data, optional + 120, 0x1000);
+    put32(&mut data, optional + 124, 40);
+    put32(&mut data, 0x200, 0x1040);
+    put32(&mut data, 0x20c, 0x1080);
+    put32(&mut data, 0x240, 0x10a0);
+    put32(&mut data, 0x248, 0x10c0);
+    data[0x280..0x285].copy_from_slice(b"a.dll");
+    data[0x2a2..0x2a7].copy_from_slice(b"First");
+    data[0x2c2..0x2c8].copy_from_slice(b"Second");
+    match parse_pe(&data) {
+        PeParse::Parsed(info) => assert_eq!(info.imports, vec!["a.dll", "First", "Second"]),
+        other => panic!("unexpected parse: {other:?}"),
+    }
+}
+
+#[test]
+fn hostile_import_table_is_bounded() {
+    let mut data = minimal_pe(false);
+    data.resize(0x200 + 0x40000, 0);
+    let section = 0x80 + 24 + 224;
+    put32(&mut data, section + 8, 0x40000);
+    put32(&mut data, section + 16, 0x40000);
+    put32(&mut data, 0x80 + 24 + 104, 0x1000);
+    put32(&mut data, 0x80 + 24 + 108, 40);
+    for at in (0x200..data.len()).step_by(4) {
+        put32(&mut data, at, 0x1000);
+    }
+    let started = std::time::Instant::now();
+    let _ = parse_pe(&data);
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[cfg(unix)]
+#[test]
+fn detector_does_not_follow_symlinks() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("target.bin");
+    fs::write(&target, b"data").unwrap();
+    let link = dir.path().join("link.bin");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let outcome = analyze_file(&shipped_engine(), &link, &AtomicBool::new(false));
+    assert!(matches!(outcome, AnalysisOutcome::Skipped { .. }));
+}

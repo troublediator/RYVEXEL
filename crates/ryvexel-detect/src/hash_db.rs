@@ -65,7 +65,8 @@ pub fn load_indicator_database(raw: &str) -> Result<IndicatorDatabase, String> {
     let parsed: IndicatorFile = serde_json::from_str(raw)
         .map_err(|err| format!("indicator database is not valid JSON: {err}"))?;
     if !parsed.integrity_sha256.trim().is_empty() {
-        let digest = sha256_hex(raw.as_bytes());
+        // The digest covers the file with the integrity value emptied.
+        let digest = sha256_hex(raw.replacen(parsed.integrity_sha256.as_str(), "", 1).as_bytes());
         let expected = parsed.integrity_sha256.trim().to_ascii_lowercase();
         if digest != expected {
             return Err(format!(
@@ -128,6 +129,15 @@ mod tests {
         }"#;
         let err = load_indicator_database(raw).unwrap_err();
         assert!(err.contains("integrity hash mismatch"));
+    }
+
+    #[test]
+    fn accepts_a_matching_integrity_hash_and_rejects_edits() {
+        let blank = r#"{"source":"t","label":"t","installed":false,"integritySha256":"","indicators":[]}"#;
+        let digest = sha256_hex(blank.as_bytes());
+        let signed = blank.replace("\"\"", &format!("\"{digest}\""));
+        assert!(load_indicator_database(&signed).is_ok());
+        assert!(load_indicator_database(&signed.replace("\"label\":\"t\"", "\"label\":\"x\"")).is_err());
     }
 
     #[test]

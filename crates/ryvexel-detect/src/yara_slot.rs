@@ -46,6 +46,7 @@ pub fn compile_rules(source_name: &str, source: &str) -> Result<YaraEngine, Stri
         });
     }
     let mut compiler = Compiler::new();
+    compiler.enable_includes(false);
     compiler
         .add_source(source)
         .map_err(|err| format!("YARA rules could not be compiled: {err}"))?;
@@ -89,6 +90,7 @@ pub fn scan_bytes(engine: &YaraEngine, data: &[u8]) -> Result<Vec<String>, Strin
     thread::spawn(move || {
         let outcome = (|| {
             let mut scanner = Scanner::new(rules.as_ref());
+            scanner.set_timeout(YARA_SCAN_TIMEOUT);
             let results = scanner
                 .scan(&payload)
                 .map_err(|err| format!("YARA scan failed: {err}"))?;
@@ -101,6 +103,7 @@ pub fn scan_bytes(engine: &YaraEngine, data: &[u8]) -> Result<Vec<String>, Strin
     });
     match rx.recv_timeout(YARA_SCAN_TIMEOUT) {
         Ok(outcome) => outcome,
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err("YARA scan stopped unexpectedly".into()),
         Err(_) => Err(format!(
             "YARA scan timed out after {} seconds",
             YARA_SCAN_TIMEOUT.as_secs()
@@ -111,6 +114,15 @@ pub fn scan_bytes(engine: &YaraEngine, data: &[u8]) -> Result<Vec<String>, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_cannot_include_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("other.yar");
+        std::fs::write(&other, "rule other { condition: true }").unwrap();
+        let source = format!("include \"{}\"", other.display().to_string().replace('\\', "/"));
+        assert!(compile_rules("t.yar", &source).is_err());
+    }
 
     #[test]
     fn refuses_oversized_input_when_rules_exist() {

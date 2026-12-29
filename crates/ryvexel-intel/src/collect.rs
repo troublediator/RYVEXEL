@@ -16,9 +16,7 @@ pub fn platform_availability(has_application_records: bool) -> SignalAvailabilit
 
     #[cfg(windows)]
     {
-        notes.push(
-            "Windows uninstall, signature, process, and startup sources are not collected in this slice. Those signals stay unavailable until the Application Manager inventory exists.".into(),
-        );
+        notes.push(windows_note(has_application_records).into());
     }
     #[cfg(not(windows))]
     {
@@ -45,6 +43,15 @@ pub fn platform_availability(has_application_records: bool) -> SignalAvailabilit
         config_files: true,
         internal_identifiers: has_application_records,
         notes,
+    }
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn windows_note(has_application_records: bool) -> &'static str {
+    if has_application_records {
+        "Stored application records are used. Signature, process, and startup sources are not collected in this slice."
+    } else {
+        "Windows signature, process, and startup sources are not collected in this slice. Refresh the Application Manager inventory to use uninstall records."
     }
 }
 
@@ -85,15 +92,24 @@ pub struct WalkedFile {
 }
 
 fn read_config_text(path: &str) -> Option<String> {
-    let metadata = fs::metadata(path).ok()?;
+    let metadata = fs::symlink_metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_CONFIG_BYTES {
         return None;
     }
-    let mut file = fs::File::open(Path::new(path)).ok()?;
+    let file = fs::File::open(Path::new(path)).ok()?;
     let mut buffer = Vec::new();
-    file.read_to_end(&mut buffer).ok()?;
+    file.take(MAX_CONFIG_BYTES).read_to_end(&mut buffer).ok()?;
     if buffer.iter().any(|byte| *byte == 0) {
         return None;
     }
     String::from_utf8(buffer).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_note_reflects_existing_inventory() {
+        assert!(!super::windows_note(true).contains("Refresh"));
+        assert!(super::windows_note(false).contains("Refresh"));
+    }
 }
