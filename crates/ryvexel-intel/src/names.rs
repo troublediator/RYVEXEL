@@ -1,12 +1,18 @@
 pub fn normalize_path(path: &str) -> String {
-    let mut value = path.replace('\\', "/");
-    while value.contains("//") {
-        value = value.replace("//", "/");
+    let mut value = String::with_capacity(path.len());
+    let mut previous_slash = false;
+    for ch in path.chars() {
+        let ch = if ch == '\\' { '/' } else { ch };
+        if ch == '/' && previous_slash {
+            continue;
+        }
+        previous_slash = ch == '/';
+        value.push(ch.to_ascii_lowercase());
     }
-    if value.len() > 1 {
-        value = value.trim_end_matches('/').to_string();
+    if value.len() > 1 && previous_slash {
+        value.pop();
     }
-    value.to_ascii_lowercase()
+    value
 }
 
 pub fn normalize_token(value: &str) -> String {
@@ -25,12 +31,15 @@ pub fn file_stem(name: &str) -> &str {
 }
 
 pub fn path_is_inside(file_path: &str, directory: &str) -> bool {
-    let file = normalize_path(file_path);
-    let dir = normalize_path(directory);
+    normalized_is_inside(&normalize_path(file_path), &normalize_path(directory))
+}
+
+pub fn normalized_is_inside(file: &str, dir: &str) -> bool {
     if dir.len() < 2 {
         return false;
     }
-    file == dir || file.starts_with(&format!("{dir}/"))
+    file.strip_prefix(dir)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 pub fn parent_directory(path: &str) -> Option<String> {
@@ -55,16 +64,11 @@ pub fn path_components(path: &str) -> Vec<String> {
 pub fn names_match(left: &str, right: &str) -> bool {
     let a = normalize_token(left);
     let b = normalize_token(right);
-    a.len() >= 4 && a == b
+    token_is_specific(&a) && a == b
 }
 
-pub fn content_contains_path(content: &str, path: &str) -> bool {
-    let needle = normalize_path(path);
-    if needle.len() < 4 {
-        return false;
-    }
-    let haystack = normalize_path(content);
-    haystack.contains(&needle)
+pub fn token_is_specific(token: &str) -> bool {
+    token.len() >= 4
 }
 
 pub fn identifier_is_specific(value: &str) -> bool {

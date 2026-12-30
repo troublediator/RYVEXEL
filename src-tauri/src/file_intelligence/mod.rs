@@ -2,9 +2,11 @@ use ryvexel_db::{
     AppFileGroupInsert, AppFileGroupMemberInsert, Database, InstalledAppRecord, SessionGroupFile,
 };
 use ryvexel_intel::{
-    collect_observations, group_files, platform_availability, ApplicationSeed, GroupingInput,
+    collect_observations, group_files_cancellable, platform_availability, ApplicationSeed, GroupingInput,
     GroupingResult, WalkedFile,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
@@ -25,14 +27,17 @@ pub struct GroupingSnapshot {
 
 #[cfg(test)]
 pub fn group_session(db: &Database, session_id: &str) -> Result<GroupingSnapshot, AppError> {
-    group_session_scoped(&|work| work(db), session_id, None)
+    group_session_scoped(&|work| work(db), session_id, None, &AtomicBool::new(false))?
+        .ok_or_else(|| AppError::new("INTERNAL", "Grouping was cancelled.", None))
 }
 
+/// Returns `None`, storing nothing, when cancelled.
 pub fn group_session_scoped(
     access: crate::threat_detection::DbAccess,
     session_id: &str,
     roots: Option<&[String]>,
-) -> Result<GroupingSnapshot, AppError> {
+    cancel: &AtomicBool,
+) -> Result<Option<GroupingSnapshot>, AppError> {
     let mut apps = Vec::new();
     let mut files = Vec::new();
     access(&mut |db| {
@@ -40,10 +45,18 @@ pub fn group_session_scoped(
         files = db.list_session_group_files(session_id)?;
         Ok(())
     })?;
-    if let Some(roots) = roots {
-        files.retain(|file| crate::scanner::path_in_scope(&file.path, roots));
+    if apps.is_empty() {
+        // Without records nothing is grouped, so no file needs to be read.
+        files.clear();
     }
-    let snapshot = build_snapshot(&apps, &files);
+    if let Some(roots) = roots {
+        files.retain(|file| {
+            !cancel.load(Ordering::Relaxed) && crate::scanner::path_in_scope(&file.path, roots)
+        });
+    }
+    let Some(snapshot) = build_snapshot(&apps, &files, cancel) else {
+        return Ok(None);
+    };
     access(&mut |db| {
         persist_groups(db, &apps, &files, &snapshot)?;
         db.put_scan_result(
@@ -59,7 +72,7 @@ pub fn group_session_scoped(
         )?;
         Ok(())
     })?;
-    Ok(snapshot)
+    Ok(Some(snapshot))
 }
 
 pub fn load_snapshot(
@@ -79,7 +92,11 @@ pub fn load_snapshot(
     Ok(Some(snapshot))
 }
 
-fn build_snapshot(apps: &[InstalledAppRecord], files: &[SessionGroupFile]) -> GroupingSnapshot {
+fn build_snapshot(
+    apps: &[InstalledAppRecord],
+    files: &[SessionGroupFile],
+    cancel: &AtomicBool,
+) -> Option<GroupingSnapshot> {
     let availability = platform_availability(!apps.is_empty());
     let observations = collect_observations(
         &files
@@ -95,12 +112,15 @@ fn build_snapshot(apps: &[InstalledAppRecord], files: &[SessionGroupFile]) -> Gr
             })
             .collect::<Vec<_>>(),
     );
-    let result: GroupingResult = group_files(&GroupingInput {
-        applications: apps.iter().map(seed_from_app).collect(),
-        files: observations,
-        availability,
-    });
-    GroupingSnapshot {
+    let result: GroupingResult = group_files_cancellable(
+        &GroupingInput {
+            applications: apps.iter().map(seed_from_app).collect(),
+            files: observations,
+            availability,
+        },
+        cancel,
+    )?;
+    Some(GroupingSnapshot {
         status: "completed".into(),
         application_record_count: apps.len(),
         groups: result.groups,
@@ -108,7 +128,7 @@ fn build_snapshot(apps: &[InstalledAppRecord], files: &[SessionGroupFile]) -> Gr
         unavailable_signals: result.unavailable_signals,
         notes: result.notes,
         threshold: result.threshold,
-    }
+    })
 }
 
 fn persist_groups(

@@ -1,8 +1,12 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::{Deserialize, Serialize};
 
 use crate::names::{
-    classify_role, content_contains_identifier, content_contains_path, file_stem, names_match,
-    normalize_path, parent_directory, path_components, path_is_inside,
+    classify_role, token_is_specific, content_contains_identifier, file_stem, identifier_is_specific, names_match,
+    normalize_path, normalize_token, normalized_is_inside, parent_directory, path_components,
+    path_is_inside,
 };
 use crate::signals::{
     ApplicationSeed, FiredSignal, SignalAvailability, SignalId, SignalReport, UnavailableSignal,
@@ -96,28 +100,60 @@ struct LinkScore {
 }
 
 pub fn group_files(input: &GroupingInput) -> GroupingResult {
+    group_files_cancellable(input, &AtomicBool::new(false)).expect("grouping was not cancelled")
+}
+
+/// Same as `group_files`, returning `None` once `cancel` is set.
+pub fn group_files_cancellable(
+    input: &GroupingInput,
+    cancel: &AtomicBool,
+) -> Option<GroupingResult> {
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    if cancelled() {
+        return None;
+    }
     let mut notes = input.availability.notes.clone();
     if input.applications.is_empty() {
         notes.push(
             "No application records were available. Files were not grouped by name alone.".into(),
         );
-        return GroupingResult {
+        return Some(GroupingResult {
             groups: Vec::new(),
             possible_links: Vec::new(),
             unavailable_signals: input.availability.unavailable_labels(),
             notes,
             threshold: GROUP_THRESHOLD,
-        };
+        });
     }
 
-    let seeds = expand_known_directories(&input.applications, &input.files, &input.availability);
+    let configs: Vec<Option<String>> = input
+        .files
+        .iter()
+        .map(|file| file.config_text.as_deref().map(normalize_path))
+        .collect();
+    let seeds = expand_known_directories(
+        &input.applications,
+        &input.files,
+        &configs,
+        &input.availability,
+        cancel,
+    )?;
+    let index = SeedIndex::new(&seeds);
     let mut assigned: Vec<Option<(usize, LinkScore)>> = vec![None; input.files.len()];
     let mut possible_links = Vec::new();
 
     for (file_index, file) in input.files.iter().enumerate() {
+        if cancelled() {
+            return None;
+        }
+        let facts = FileFacts::new(file, configs[file_index].as_deref(), &index);
         let mut best: Option<(usize, LinkScore)> = None;
-        for (seed_index, seed) in seeds.iter().enumerate() {
-            let score = score_file(file, seed, &seeds, &input.availability);
+        for seed_index in index.candidates(file, &facts) {
+            let seed = &seeds[seed_index];
+            let Some(score) = score_file(file, &facts, seed, &seeds, &index, &input.availability)
+            else {
+                continue;
+            };
             if score.included {
                 let better = match &best {
                     Some((_, current)) => {
@@ -146,25 +182,23 @@ pub fn group_files(input: &GroupingInput) -> GroupingResult {
         assigned[file_index] = best;
     }
 
-    let mut groups = Vec::new();
-    for (seed_index, seed) in seeds.iter().enumerate() {
-        let mut members = Vec::new();
-        for (file_index, file) in input.files.iter().enumerate() {
-            if let Some((chosen, score)) = &assigned[file_index] {
-                if *chosen == seed_index {
-                    members.push(GroupMember {
-                        path: file.path.clone(),
-                        role: classify_role(&file.path, &file.name).into(),
-                        confidence: score.confidence,
-                        size_bytes: file.size_bytes,
-                        volume_serial: file.volume_serial.clone(),
-                        file_index: file.file_index.clone(),
-                        signals_json: serde_json::to_string(&score.report)
-                            .unwrap_or_else(|_| "{}".into()),
-                    });
-                }
-            }
+    let mut by_seed: Vec<Vec<GroupMember>> = vec![Vec::new(); seeds.len()];
+    for (file_index, file) in input.files.iter().enumerate() {
+        if let Some((chosen, score)) = &assigned[file_index] {
+            by_seed[*chosen].push(GroupMember {
+                path: file.path.clone(),
+                role: classify_role(&file.path, &file.name).into(),
+                confidence: score.confidence,
+                size_bytes: file.size_bytes,
+                volume_serial: file.volume_serial.clone(),
+                file_index: file.file_index.clone(),
+                signals_json: serde_json::to_string(&score.report)
+                    .unwrap_or_else(|_| "{}".into()),
+            });
         }
+    }
+    let mut groups = Vec::new();
+    for (seed, members) in seeds.iter().zip(by_seed) {
         if members.is_empty() {
             continue;
         }
@@ -186,74 +220,182 @@ pub fn group_files(input: &GroupingInput) -> GroupingResult {
         });
     }
 
-    possible_links.retain(|link| {
-        !groups
-            .iter()
-            .any(|group| group.members.iter().any(|member| member.path == link.path))
-    });
+    let grouped: HashSet<&str> = groups
+        .iter()
+        .flat_map(|group: &ApplicationGroup| group.members.iter().map(|member| member.path.as_str()))
+        .collect();
+    possible_links.retain(|link| !grouped.contains(link.path.as_str()));
 
-    GroupingResult {
+    Some(GroupingResult {
         groups,
         possible_links,
         unavailable_signals: input.availability.unavailable_labels(),
         notes,
         threshold: GROUP_THRESHOLD,
+    })
+}
+
+/// Lookup tables so each file is scored only against seeds that can match it.
+struct SeedIndex {
+    locations: Vec<Option<String>>,
+    by_location: HashMap<String, Vec<usize>>,
+    by_directory: HashMap<String, Vec<usize>>,
+    by_path: HashMap<String, Vec<usize>>,
+    by_name: HashMap<String, Vec<usize>>,
+    always: Vec<usize>,
+    count: usize,
+}
+
+impl SeedIndex {
+    fn new(seeds: &[ApplicationSeed]) -> Self {
+        let mut index = SeedIndex {
+            locations: Vec::with_capacity(seeds.len()),
+            by_location: HashMap::new(),
+            by_directory: HashMap::new(),
+            by_path: HashMap::new(),
+            by_name: HashMap::new(),
+            always: Vec::new(),
+            count: seeds.len(),
+        };
+        for (i, seed) in seeds.iter().enumerate() {
+            let location = seed.install_location.as_deref().map(normalize_path);
+            if let Some(location) = &location {
+                index.by_location.entry(location.clone()).or_default().push(i);
+                index.by_directory.entry(location.clone()).or_default().push(i);
+            }
+            index.locations.push(location);
+            for dir in &seed.known_directories {
+                index.by_directory.entry(normalize_path(dir)).or_default().push(i);
+            }
+            for path in seed
+                .display_icon_path
+                .iter()
+                .chain(&seed.uninstall_executable)
+                .chain(&seed.process_image_paths)
+                .chain(&seed.executable_references)
+            {
+                index.by_path.entry(normalize_path(path)).or_default().push(i);
+            }
+            index.by_name.entry(normalize_token(&seed.name)).or_default().push(i);
+            if identifiers(seed).into_iter().any(identifier_is_specific) {
+                index.always.push(i);
+            }
+        }
+        index
+    }
+
+    fn candidates(&self, file: &FileObservation, facts: &FileFacts) -> Vec<usize> {
+        if file.publisher.is_some()
+            || file.signature_publisher.is_some()
+            || file.pe.is_some()
+            || file.config_text.is_some()
+        {
+            return (0..self.count).collect();
+        }
+        let mut found = self.always.clone();
+        for dir in ancestors(&facts.path) {
+            if let Some(hits) = self.by_directory.get(dir) {
+                found.extend(hits);
+            }
+        }
+        if let Some(hits) = self.by_path.get(&facts.path) {
+            found.extend(hits);
+        }
+        for token in &facts.tokens {
+            if let Some(hits) = self.by_name.get(token) {
+                found.extend(hits);
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+}
+
+/// The path itself and every ancestor that `normalized_is_inside` accepts.
+fn ancestors(path: &str) -> impl Iterator<Item = &str> {
+    std::iter::once(path)
+        .chain(path.match_indices('/').map(move |(at, _)| &path[..at]))
+        .filter(|dir| dir.len() >= 2)
+}
+
+struct FileFacts<'a> {
+    path: String,
+    tokens: Vec<String>,
+    config: Option<&'a str>,
+    containers: Vec<usize>,
+}
+
+impl<'a> FileFacts<'a> {
+    fn new(file: &FileObservation, config: Option<&'a str>, index: &SeedIndex) -> Self {
+        let path = normalize_path(&file.path);
+        let mut tokens = vec![normalize_token(file_stem(&file.name)), normalize_token(&file.name)];
+        tokens.extend(path_components(&file.path).iter().map(|part| normalize_token(part)));
+        let mut containers: Vec<usize> = ancestors(&path)
+            .filter_map(|dir| index.by_location.get(dir))
+            .flatten()
+            .copied()
+            .collect();
+        containers.sort_unstable();
+        FileFacts { path, tokens, config, containers }
     }
 }
 
 fn expand_known_directories(
     seeds: &[ApplicationSeed],
     files: &[FileObservation],
+    configs: &[Option<String>],
     availability: &SignalAvailability,
-) -> Vec<ApplicationSeed> {
-    seeds
-        .iter()
-        .map(|seed| {
-            let mut next = seed.clone();
-            if let Some(location) = &seed.install_location {
-                if !next
-                    .known_directories
-                    .iter()
-                    .any(|dir| normalize_path(dir) == normalize_path(location))
-                {
-                    next.known_directories.push(location.clone());
-                }
+    cancel: &AtomicBool,
+) -> Option<Vec<ApplicationSeed>> {
+    let mut expanded = Vec::with_capacity(seeds.len());
+    for seed in seeds {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut next = seed.clone();
+        let mut known: HashSet<String> =
+            next.known_directories.iter().map(|dir| normalize_path(dir)).collect();
+        if let Some(location) = &seed.install_location {
+            if known.insert(normalize_path(location)) {
+                next.known_directories.push(location.clone());
             }
-            if availability.config_files {
-                for file in files {
-                    if let Some(text) = &file.config_text {
-                        if config_confirms_seed(text, seed) {
-                            if let Some(parent) = parent_directory(&file.path) {
-                                if !next
-                                    .known_directories
-                                    .iter()
-                                    .any(|dir| normalize_path(dir) == normalize_path(&parent))
-                                {
-                                    next.known_directories.push(parent);
-                                }
-                            }
+        }
+        if availability.config_files {
+            for (file, config) in files.iter().zip(configs) {
+                let (Some(text), Some(config)) = (&file.config_text, config) else {
+                    continue;
+                };
+                if config_confirms_seed(text, config, seed) {
+                    if let Some(parent) = parent_directory(&file.path) {
+                        if known.insert(normalize_path(&parent)) {
+                            next.known_directories.push(parent);
                         }
                     }
                 }
             }
-            next
-        })
-        .collect()
+        }
+        expanded.push(next);
+    }
+    Some(expanded)
 }
 
+/// Returns `None` when the pair yields neither a member nor a possible link.
 fn score_file(
     file: &FileObservation,
+    facts: &FileFacts,
     seed: &ApplicationSeed,
     all_seeds: &[ApplicationSeed],
+    index: &SeedIndex,
     availability: &SignalAvailability,
-) -> LinkScore {
+) -> Option<LinkScore> {
     let mut report = SignalReport {
         fired: Vec::new(),
-        unavailable: unavailable_for(availability),
+        unavailable: Vec::new(),
         contradictions: Vec::new(),
     };
 
-    if availability.app_name && name_signal(file, seed) {
+    if availability.app_name && name_signal(facts, seed) {
         fire(
             &mut report,
             SignalId::AppName,
@@ -309,7 +451,7 @@ fn score_file(
             "startup, service, task, or shortcut reference points at this file".into(),
         );
     }
-    if availability.config_files && config_signal(file, seed) {
+    if availability.config_files && config_signal(file, facts, seed) {
         fire(
             &mut report,
             SignalId::ConfigFiles,
@@ -324,15 +466,10 @@ fn score_file(
         );
     }
 
-    if let Some(reason) = contradiction(file, seed, all_seeds) {
-        report.contradictions.push(reason.clone());
-        return LinkScore {
-            included: false,
-            confidence: 0.0,
-            report,
-            reason,
-        };
+    if report.fired.is_empty() || contradiction(file, facts, seed, all_seeds, index) {
+        return None;
     }
+    report.unavailable = unavailable_for(availability);
 
     let confidence = capped_sum(&report.fired);
     let distinct = distinct_signal_count(&report.fired);
@@ -361,12 +498,12 @@ fn score_file(
         "combined score is below the grouping threshold".into()
     };
 
-    LinkScore {
+    Some(LinkScore {
         included,
         confidence,
         report,
         reason,
-    }
+    })
 }
 
 fn fire(report: &mut SignalReport, id: SignalId, detail: String) {
@@ -403,13 +540,9 @@ fn unavailable_for(availability: &SignalAvailability) -> Vec<UnavailableSignal> 
     items
 }
 
-fn name_signal(file: &FileObservation, seed: &ApplicationSeed) -> bool {
-    if names_match(file_stem(&file.name), &seed.name) || names_match(&file.name, &seed.name) {
-        return true;
-    }
-    path_components(&file.path)
-        .iter()
-        .any(|component| names_match(component, &seed.name))
+fn name_signal(facts: &FileFacts, seed: &ApplicationSeed) -> bool {
+    let token = normalize_token(&seed.name);
+    token_is_specific(&token) && facts.tokens.contains(&token)
 }
 
 fn publisher_signal(file: &FileObservation, seed: &ApplicationSeed) -> bool {
@@ -503,10 +636,11 @@ fn executable_reference_signal(file: &FileObservation, seed: &ApplicationSeed) -
         .any(|path| normalize_path(path) == normalize_path(&file.path))
 }
 
-fn config_signal(file: &FileObservation, seed: &ApplicationSeed) -> bool {
-    file.config_text
-        .as_deref()
-        .is_some_and(|text| config_confirms_seed(text, seed))
+fn config_signal(file: &FileObservation, facts: &FileFacts, seed: &ApplicationSeed) -> bool {
+    match (file.config_text.as_deref(), facts.config) {
+        (Some(text), Some(config)) => config_confirms_seed(text, config, seed),
+        _ => false,
+    }
 }
 
 fn identifier_signal(file: &FileObservation, seed: &ApplicationSeed) -> bool {
@@ -519,13 +653,12 @@ fn identifier_signal(file: &FileObservation, seed: &ApplicationSeed) -> bool {
     })
 }
 
-fn config_confirms_seed(text: &str, seed: &ApplicationSeed) -> bool {
-    if seed
-        .install_location
-        .as_deref()
-        .is_some_and(|location| content_contains_path(text, location))
-    {
-        return true;
+fn config_confirms_seed(text: &str, normalized: &str, seed: &ApplicationSeed) -> bool {
+    if let Some(location) = seed.install_location.as_deref() {
+        let needle = normalize_path(location);
+        if needle.len() >= 4 && normalized.contains(&needle) {
+            return true;
+        }
     }
     identifiers(seed)
         .into_iter()
@@ -545,46 +678,31 @@ fn identifiers(seed: &ApplicationSeed) -> Vec<&str> {
 
 fn contradiction(
     file: &FileObservation,
+    facts: &FileFacts,
     seed: &ApplicationSeed,
     all_seeds: &[ApplicationSeed],
-) -> Option<String> {
+    index: &SeedIndex,
+) -> bool {
     if file.signature_verified == Some(true) {
         if let (Some(file_publisher), Some(seed_publisher)) = (
             file.signature_publisher.as_deref(),
             seed.publisher.as_deref(),
         ) {
             if !names_match(file_publisher, seed_publisher) {
-                return Some(
-                    "verified signature publisher differs from the application publisher".into(),
-                );
+                return true;
             }
         }
     }
-    for other in all_seeds {
-        if other.id == seed.id {
-            continue;
+    let this_location = seed.install_location.as_deref().map(normalize_path);
+    facts.containers.iter().any(|&other| {
+        if all_seeds[other].id == seed.id {
+            return false;
         }
-        let Some(other_location) = other.install_location.as_deref() else {
-            continue;
-        };
-        if !path_is_inside(&file.path, other_location) {
-            continue;
-        }
-        let this_location = seed.install_location.as_deref();
-        let other_more_specific = this_location
-            .map(|location| {
-                !path_is_inside(&file.path, location)
-                    || normalize_path(other_location).len() > normalize_path(location).len()
-            })
-            .unwrap_or(true);
-        if other_more_specific {
-            return Some(format!(
-                "path is inside another installed application directory ({})",
-                other.name
-            ));
-        }
-    }
-    None
+        let other_len = index.locations[other].as_ref().map_or(0, String::len);
+        this_location.as_deref().is_none_or(|location| {
+            !normalized_is_inside(&facts.path, location) || other_len > location.len()
+        })
+    })
 }
 
 fn has_strong_signal(
@@ -630,17 +748,16 @@ fn install_specificity(seed: &ApplicationSeed) -> usize {
 }
 
 fn sum_member_sizes(members: &[GroupMember]) -> (u64, u64, u64, u64) {
-    let mut seen = Vec::<(String, String)>::new();
+    let mut seen = HashSet::new();
     let mut total = 0;
     let mut config = 0;
     let mut cache = 0;
     let mut log = 0;
     for member in members {
         if let (Some(volume), Some(index)) = (&member.volume_serial, &member.file_index) {
-            if seen.iter().any(|(v, i)| v == volume && i == index) {
+            if !seen.insert((volume, index)) {
                 continue;
             }
-            seen.push((volume.clone(), index.clone()));
         }
         total += member.size_bytes;
         match member.role.as_str() {

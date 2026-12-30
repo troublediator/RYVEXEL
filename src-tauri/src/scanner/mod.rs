@@ -644,13 +644,15 @@ fn run_walk<H: ScanHost>(host: &H, job: Job) {
         };
         let outcome = (|| -> Result<(), AppError> {
             if compute_duplicates {
-                candidates.retain(|candidate| path_in_scope(&candidate.path, &scope));
+                candidates.retain(|candidate| {
+                    !cancel.load(Ordering::Relaxed) && path_in_scope(&candidate.path, &scope)
+                });
                 persist_duplicates(state, &session_id, &candidates, &cancel)?;
             }
             if cancel.load(Ordering::SeqCst) {
                 return Ok(());
             }
-            crate::file_intelligence::group_session_scoped(&access, &session_id, Some(&scope))?;
+            crate::file_intelligence::group_session_scoped(&access, &session_id, Some(&scope), &cancel)?;
             if detects {
                 analyzed = crate::threat_detection::analyze_session_throttled(
                     &access,
@@ -1002,6 +1004,10 @@ mod tests {
             &access, &id, Some(&[root(&dir)]), &AtomicBool::new(true),
         );
         assert!(cancelled.unwrap().is_none());
+        let grouping = crate::file_intelligence::group_session_scoped(
+            &access, &id, Some(&[root(&dir)]), &AtomicBool::new(true),
+        );
+        assert!(grouping.unwrap().is_none());
         let scoped = crate::threat_detection::analyze_session_scoped(
             &access, &id, Some(&[root(&other)]), &AtomicBool::new(false),
         )

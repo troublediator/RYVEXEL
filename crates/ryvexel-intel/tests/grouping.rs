@@ -476,3 +476,30 @@ fn contradiction_with_another_install_location_blocks_membership() {
     assert_eq!(result.groups.len(), 1);
     assert_eq!(result.groups[0].application_id, "other");
 }
+
+#[test]
+fn large_inventories_group_quickly_and_honor_cancel() {
+    let seeds: Vec<ApplicationSeed> = (0..200)
+        .map(|i| {
+            let mut seed = wot_seed(&format!("C:\\Apps\\Vendor{i}"));
+            seed.id = format!("app{i}");
+            seed.name = format!("Product {i}");
+            seed.uninstall_key = None;
+            seed.product_guid = None;
+            seed
+        })
+        .collect();
+    let mut files: Vec<FileObservation> = (0..20_000)
+        .map(|i| file(&format!("C:\\Apps\\Vendor{}\\data\\f{i}.bin", i % 100), 1))
+        .collect();
+    files.push(file("D:\\Product 150\\notes.txt", 1));
+    let input = GroupingInput { applications: seeds, files, availability: linux_like() };
+    let started = std::time::Instant::now();
+    let result = group_files(&input);
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+    assert_eq!(result.groups.len(), 100);
+    assert_eq!(result.groups[0].total_bytes, 200);
+    assert_eq!(result.possible_links.len(), 1);
+    let cancel = std::sync::atomic::AtomicBool::new(true);
+    assert!(ryvexel_intel::group_files_cancellable(&input, &cancel).is_none());
+}
