@@ -41,6 +41,7 @@ Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, an
 ## Execution safeguards
 
 - A cleanup preview can be executed once. Files whose size or modification time changed are kept.
+- On Windows the real location behind short names and `subst` drives is checked against protected locations.
 - Restore verifies the copied bytes before replacing an existing file and checks every ancestor for links.
 
 ## Limits

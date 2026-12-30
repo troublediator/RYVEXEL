@@ -244,7 +244,7 @@ pub fn is_protected_path(path: &Path, extra_roots: &[PathBuf]) -> bool {
     if normalized_is_protected(&normalize_for_compare(path), &roots) {
         return true;
     }
-    // 8.3 short names and other aliases resolve to the long path here.
+    // 8.3 short names, `subst` drives and other aliases resolve to the real path here.
     canonical_alias(path)
         .is_some_and(|real| normalized_is_protected(&normalize_for_compare(&real), &roots))
 }
@@ -283,9 +283,9 @@ fn is_protected_windows_shape(normalized: &str) -> bool {
 }
 
 /// Canonical form of the deepest existing ancestor plus the missing tail,
-/// resolved when a Windows path may contain an 8.3 short name.
+/// so that short names and substituted drive letters cannot hide a protected location.
 fn canonical_alias(path: &Path) -> Option<PathBuf> {
-    if !cfg!(windows) || !path.is_absolute() || !path.to_string_lossy().contains('~') {
+    if !cfg!(windows) || !path.is_absolute() {
         return None;
     }
     let mut missing = Vec::new();

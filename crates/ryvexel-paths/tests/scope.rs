@@ -262,3 +262,25 @@ fn windows_reports_allocated_size() {
     let meta = ryvexel_paths::collect_metadata(&file, &fs::symlink_metadata(&file).unwrap());
     assert!(meta.allocated_bytes.is_some_and(|bytes| bytes >= 64 * 1024));
 }
+
+#[cfg(windows)]
+#[test]
+fn substituted_drive_does_not_hide_a_protected_folder() {
+    use std::path::PathBuf;
+    use std::process::Command;
+    let dir = tempdir().unwrap();
+    let guarded = dir.path().join("guarded");
+    fs::create_dir_all(guarded.join("inner")).unwrap();
+    let Some(drive) = ('M'..='Z').rev().map(|c| format!("{c}:")).find(|d| !PathBuf::from(format!("{d}\\")).exists()) else {
+        return;
+    };
+    let mapped = Command::new("subst").arg(&drive).arg(&guarded).output().unwrap();
+    assert!(mapped.status.success());
+    let roots = vec![guarded.clone()];
+    let existing = ryvexel_paths::is_protected_path(&PathBuf::from(format!("{drive}\\inner")), &roots);
+    let missing = ryvexel_paths::is_protected_path(&PathBuf::from(format!("{drive}\\new\\a.txt")), &roots);
+    let unrelated = ryvexel_paths::is_protected_path(&PathBuf::from(format!("{drive}\\inner")), &[]);
+    Command::new("subst").args([drive.as_str(), "/D"]).output().unwrap();
+    assert!(existing && missing);
+    assert!(!unrelated);
+}
