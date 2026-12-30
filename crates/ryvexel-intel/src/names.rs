@@ -7,7 +7,11 @@ pub fn normalize_path(path: &str) -> String {
             continue;
         }
         previous_slash = ch == '/';
-        value.push(ch.to_ascii_lowercase());
+        if ch.is_ascii() {
+            value.push(ch.to_ascii_lowercase());
+        } else {
+            value.extend(ch.to_lowercase());
+        }
     }
     if value.len() > 1 && previous_slash {
         value.pop();
@@ -18,8 +22,8 @@ pub fn normalize_path(path: &str) -> String {
 pub fn normalize_token(value: &str) -> String {
     value
         .chars()
-        .filter(|ch| ch.is_ascii_alphanumeric())
-        .map(|ch| ch.to_ascii_lowercase())
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
         .collect()
 }
 
@@ -68,7 +72,7 @@ pub fn names_match(left: &str, right: &str) -> bool {
 }
 
 pub fn token_is_specific(token: &str) -> bool {
-    token.len() >= 4
+    token.chars().nth(3).is_some()
 }
 
 pub fn identifier_is_specific(value: &str) -> bool {

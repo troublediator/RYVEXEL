@@ -503,3 +503,23 @@ fn large_inventories_group_quickly_and_honor_cancel() {
     let cancel = std::sync::atomic::AtomicBool::new(true);
     assert!(ryvexel_intel::group_files_cancellable(&input, &cancel).is_none());
 }
+
+#[test]
+fn non_latin_names_and_paths_are_compared_in_full() {
+    let mut seed = wot_seed("C:\\Программы\\Мир");
+    seed.name = "Танки 2024".into();
+    seed.uninstall_key = None;
+    seed.product_guid = None;
+    let result = group(
+        vec![seed],
+        vec![
+            file("c:\\ПРОГРАММЫ\\мир\\data.bin", 5),
+            file("D:\\Шахматы 2024\\a.txt", 1),
+            file("D:\\танки_2024\\b.txt", 1),
+        ],
+        linux_like(),
+    );
+    assert_eq!(result.groups.len(), 1);
+    assert_eq!(result.possible_links.len(), 1);
+    assert!(result.possible_links[0].path.ends_with("b.txt"));
+}
