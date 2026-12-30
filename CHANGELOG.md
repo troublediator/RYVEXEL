@@ -4,6 +4,9 @@ All notable packaged releases are listed here. Older Git tags are left in place.
 
 ## Unreleased
 
+- Windows: long paths no longer produce false signature findings, `subst` drives cannot bypass protected locations, and scan roots use native separators.
+- Grouping is indexed, can be cancelled, and compares non-Latin names in full.
+- System Monitor decodes OEM console output and reads localized service lists. Pages no longer overflow horizontally.
 - Scan lifecycle: atomic start, recovery of interrupted sessions, cancellation during analysis, and failures for storage errors and worker panics.
 - Full Scan requires confirmation on every platform and skips network volumes. Security Scanner results support search and paging.
 - Windows path checks reject rewritten and redirected spellings; protected locations cover every drive. Resume and analysis stay inside the scan scope.

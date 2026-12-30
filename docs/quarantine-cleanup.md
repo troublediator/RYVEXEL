@@ -46,4 +46,4 @@ Linux protected roots include system prefixes such as `/usr`, `/etc`, `/var`, an
 
 ## Limits
 
-This pass is covered by Linux and Windows CI tests where configured, but a CI pass is not a manual Windows desktop verification. Windows junctions and other NTFS reparse points are not specially classified here. Symlink skips apply when the host reports a symlink; this does not prove junction-safe behavior on Windows. Recycle-bin emptying remains out of scope.
+Windows junctions are reported as symlinks and are skipped or refused like them. Other NTFS reparse points, such as cloud placeholders, are not specially classified here. Recycle-bin emptying remains out of scope.
