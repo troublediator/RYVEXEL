@@ -36,9 +36,7 @@ body,
   color: var(--text);
 }
 
-body {
-  min-width: 960px;
-}
+/* The window enforces the minimum width; a body minimum would overflow by the scrollbar. */
 
 button,
 input,
@@ -149,6 +147,13 @@ a {
   padding: 24px;
 }
 
+.content p,
+.content li,
+.content button,
+.error-banner {
+  overflow-wrap: anywhere;
+}
+
 .page-header {
   margin-bottom: 20px;
 }
@@ -250,6 +255,7 @@ a {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .button {
