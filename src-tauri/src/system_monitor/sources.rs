@@ -546,19 +546,55 @@ pub fn parse_sc_query(output: &str) -> Vec<MonitorEntry> {
             *state = None;
         }
     };
-    for line in output.lines() {
-        let line = line.trim();
-        if let Some(value) = line.strip_prefix("SERVICE_NAME:") {
+    // `sc.exe` translates its labels, so fields are read by position and value.
+    let mut in_fields = false;
+    for raw in output.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
             flush(&mut entries, &mut name, &mut display, &mut state);
-            name = Some(value.trim().to_string());
-        } else if let Some(value) = line.strip_prefix("DISPLAY_NAME:") {
-            display = Some(value.trim().to_string());
-        } else if let Some(value) = line.strip_prefix("STATE") {
-            state = Some(value.trim().trim_start_matches(':').trim().to_string());
+            in_fields = false;
+            continue;
+        }
+        let Some((label, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        if raw.starts_with(char::is_whitespace) {
+            in_fields = true;
+            if state.is_none() && is_sc_state(value) {
+                state = Some(value.to_string());
+            }
+        } else if name.is_some() && !in_fields && display.is_none() && label.trim() != "SERVICE_NAME" {
+            if !value.is_empty() {
+                display = Some(value.to_string());
+            }
+        } else {
+            flush(&mut entries, &mut name, &mut display, &mut state);
+            in_fields = false;
+            name = Some(value.to_string());
         }
     }
     flush(&mut entries, &mut name, &mut display, &mut state);
     entries
+}
+
+fn is_sc_state(value: &str) -> bool {
+    let mut parts = value.split_whitespace();
+    matches!(
+        (parts.next(), parts.next()),
+        (
+            Some("1" | "2" | "3" | "4" | "5" | "6" | "7"),
+            Some(
+                "STOPPED"
+                    | "START_PENDING"
+                    | "STOP_PENDING"
+                    | "RUNNING"
+                    | "CONTINUE_PENDING"
+                    | "PAUSE_PENDING"
+                    | "PAUSED"
+            )
+        )
+    )
 }
 
 pub fn parse_schtasks_csv(output: &str) -> Vec<MonitorEntry> {
@@ -755,13 +791,13 @@ pub(super) fn run_windows_command(program: &str, args: &[&str]) -> Result<String
         .output()
         .map_err(|err| format!("{program} could not be started: {err}"))?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = crate::security::decode_console_output(&output.stderr);
         return Err(format!(
             "{program} failed: {}",
             stderr.trim().chars().take(240).collect::<String>()
         ));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(crate::security::decode_console_output(&output.stdout))
 }
 
 #[cfg(windows)]
@@ -930,6 +966,18 @@ mod tests {
             entries[0].detail.as_deref(),
             Some("30 3 * * 0 root /usr/bin/example")
         );
+    }
+
+    #[test]
+    fn localized_service_output_is_parsed() {
+        let services = parse_sc_query(
+            "\r\nИмя_службы: wuauserv\r\nВыводимое_имя: Центр обновления Windows\r\n        Тип                : 20  WIN32_SHARE_PROCESS\r\n        Состояние          : 4  RUNNING\r\n                                (STOPPABLE, NOT_PAUSABLE)\r\n        Код_выхода_Win32   : 0  (0x0)\r\n\r\nИмя_службы: ALG\r\nВыводимое_имя: ALG\r\n        Тип                : 10  WIN32_OWN_PROCESS\r\n        Состояние          : 1  STOPPED\r\n",
+        );
+        assert_eq!(services.len(), 2);
+        assert_eq!(services[0].name, "Центр обновления Windows");
+        assert_eq!(services[0].path.as_deref(), Some("wuauserv"));
+        assert_eq!(services[0].detail.as_deref(), Some("4  RUNNING"));
+        assert_eq!(services[1].detail.as_deref(), Some("1  STOPPED"));
     }
 
     #[test]

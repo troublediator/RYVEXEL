@@ -506,7 +506,7 @@ fn restrict_with_icacls(path: &Path, directory: bool) -> Result<(), AppError> {
         return Err(AppError::new(
             "PATH_IO_ERROR",
             "Could not clear inherited ACLs on the quarantine store object.",
-            Some(String::from_utf8_lossy(&inherit.stderr).into_owned()),
+            Some(crate::security::decode_console_output(&inherit.stderr)),
         ));
     }
     let grant = if directory {
@@ -522,7 +522,7 @@ fn restrict_with_icacls(path: &Path, directory: bool) -> Result<(), AppError> {
         return Err(AppError::new(
             "PATH_IO_ERROR",
             "Could not grant the current user Full ACL rights on the quarantine store object.",
-            Some(String::from_utf8_lossy(&granted.stderr).into_owned()),
+            Some(crate::security::decode_console_output(&granted.stderr)),
         ));
     }
     Ok(())
