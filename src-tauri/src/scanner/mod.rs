@@ -152,6 +152,9 @@ pub fn start_directory_task<H: ScanHost>(
     compute_duplicates: bool,
 ) -> Result<String, AppError> {
     let root = validate_directory_root(root).map_err(path_error)?;
+    // One spelling per root, so stored paths do not mix separators.
+    #[cfg(windows)]
+    let root: std::path::PathBuf = root.components().collect();
     let job = prepare_start(
         host.state(),
         kind,
@@ -1057,6 +1060,18 @@ mod tests {
         wait_for(&host, events::SCAN_ERROR);
         assert_eq!(session(&host, &id).status, "failed");
         assert!(host.state.active_task.lock().unwrap().is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn forward_slash_roots_store_native_paths() {
+        let dir = fixture(1);
+        let host = host();
+        let spelled = format!("{}/", root(&dir).replace('\\', "/"));
+        let id = start_directory_task(host.clone(), "custom", &spelled, false).unwrap();
+        wait_for(&host, events::SCAN_COMPLETED);
+        let db = host.state.db.lock().unwrap();
+        assert!(!db.list_detected_files(&id, 1, 0).unwrap()[0].path.contains('/'));
     }
 
     #[test]
