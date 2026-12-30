@@ -47,7 +47,13 @@ fn windows_verify(path: &Path) -> SignatureReport {
         WTD_UI_NONE,
     };
 
-    let wide: Vec<u16> = path
+    // WinVerifyTrust cannot open paths beyond MAX_PATH without the verbatim prefix.
+    let resolved = if path.as_os_str().encode_wide().count() >= 248 {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+    let wide: Vec<u16> = resolved
         .as_os_str()
         .encode_wide()
         .chain(std::iter::once(0))
@@ -75,6 +81,11 @@ fn windows_verify(path: &Path) -> SignatureReport {
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     let _ = unsafe { WinVerifyTrust(HWND::default(), &mut action, &mut data as *mut _ as *mut _) };
 
+    classify_status(status)
+}
+
+#[cfg(any(windows, test))]
+fn classify_status(status: i32) -> SignatureReport {
     match status {
         0 => SignatureReport {
             state: SignatureState::Valid,
@@ -92,10 +103,31 @@ fn windows_verify(path: &Path) -> SignatureReport {
                 reason: "WinVerifyTrust reported that the file is not signed, or that the file form has no Authenticode subject. Absence of a signature is not a detection.".into(),
             }
         }
+        // CRYPT_E_FILE_ERROR and Win32 I/O failures say nothing about a signature.
+        status if status as u32 == 0x8009_2003 || status as u32 & 0xFFFF_0000 == 0x8007_0000 => {
+            SignatureReport {
+                state: SignatureState::Unavailable,
+                publisher: None,
+                reason: format!("WinVerifyTrust could not read the file (status {status:#x})."),
+            }
+        }
         other => SignatureReport {
             state: SignatureState::Invalid,
             publisher: None,
             reason: format!("WinVerifyTrust returned status {other:#x}."),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_failures_are_not_invalid_signatures() {
+        assert_eq!(classify_status(0x8009_2003_u32 as i32).state, SignatureState::Unavailable);
+        assert_eq!(classify_status(0x8007_0020_u32 as i32).state, SignatureState::Unavailable);
+        assert_eq!(classify_status(0x8009_6010_u32 as i32).state, SignatureState::Invalid);
+        assert_eq!(classify_status(0x800B_0100_u32 as i32).state, SignatureState::Unsigned);
     }
 }

@@ -300,3 +300,21 @@ fn detector_does_not_follow_symlinks() {
     let outcome = analyze_file(&shipped_engine(), &link, &AtomicBool::new(false));
     assert!(matches!(outcome, AnalysisOutcome::Skipped { .. }));
 }
+
+#[cfg(windows)]
+#[test]
+fn long_paths_are_verified_and_not_flagged() {
+    let dir = tempdir().unwrap();
+    let mut deep = dir.path().to_path_buf();
+    for _ in 0..6 {
+        deep.push("d".repeat(50));
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let path = deep.join("plain.txt");
+    fs::write(&path, b"plain").unwrap();
+    assert_eq!(verify_authenticode(&path).state, SignatureState::Unsigned);
+    match analyze_file(&shipped_engine(), &path, &AtomicBool::new(false)) {
+        AnalysisOutcome::Analyzed(result) => assert!(result.detections.is_empty()),
+        other => panic!("unexpected outcome: {other:?}"),
+    }
+}
